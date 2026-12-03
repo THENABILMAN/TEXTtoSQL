@@ -1,0 +1,176 @@
+// Harder patterns: triggers with tests, procedures with OUT parameters, derived tables, window functions,
+// recursive CTEs and more. Used only when a question asks for one of these, so simple questions are not affected.
+// They use a small observatory database (observer, site, survey, session_log, grant_payment), so only the technique is copied.
+// Format: as in manual_examples.txt. You can add your own examples here.
+
+
+Q: Create a procedure that takes a survey id and returns, through OUT parameters, the money left after observing time at 650.00 per hour and a status: 'Healthy' if at least 10000, 'Tight' if between 0 and 9999.99, else 'Overrun'. Test it for survey 7.
+K: stored procedure out parameter rate per hour multiply constant declare if elseif else classify status test call select variable budget remaining
+DELIMITER $$
+CREATE PROCEDURE sp_SurveyMoneyLeft(IN p_Survey_ID INT, OUT p_Left DECIMAL(12,2), OUT p_Status VARCHAR(20))
+BEGIN
+  DECLARE v_Budget DECIMAL(12,2);
+  DECLARE v_Labour DECIMAL(12,2);
+  SELECT Funding INTO v_Budget FROM survey WHERE Survey_ID = p_Survey_ID;
+  SELECT 650.00 * IFNULL(SUM(Night_Hours), 0) INTO v_Labour FROM session_log WHERE Survey_ID = p_Survey_ID;
+  SET p_Left = v_Budget - v_Labour;
+  IF p_Left >= 10000 THEN SET p_Status = 'Healthy';
+  ELSEIF p_Left >= 0 THEN SET p_Status = 'Tight';
+  ELSE SET p_Status = 'Overrun';
+  END IF;
+END $$
+DELIMITER ;
+CALL sp_SurveyMoneyLeft(7, @left, @status);
+SELECT @left AS Money_Left, @status AS Status;
+
+Q: Write a BEFORE INSERT trigger on grant_payment that rejects an Amount below 1000.00 with SIGNAL SQLSTATE '45000'. Test it with one insert that must fail and one that must succeed.
+K: trigger before insert signal sqlstate 45000 message_text reject minimum validate error test must fail must succeed
+DELIMITER $$
+CREATE TRIGGER trg_payment_minimum
+BEFORE INSERT ON grant_payment
+FOR EACH ROW
+BEGIN
+  IF NEW.Amount < 1000.00 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Payment amount must be at least 1000.00';
+  END IF;
+END $$
+DELIMITER ;
+INSERT INTO grant_payment (Payment_ID, Agency_ID, Amount, Paid_On, Cleared) VALUES (901, 3, 750.00, '2026-01-15', 0);
+INSERT INTO grant_payment (Payment_ID, Agency_ID, Amount, Paid_On, Cleared) VALUES (901, 3, 4200.00, '2026-01-15', 0);
+SELECT Payment_ID, Amount FROM grant_payment WHERE Payment_ID = 901;
+
+Q: Write a BEFORE UPDATE trigger that stops a grant rate from going down, and test it with a decrease (must fail) and an increase (must succeed)
+K: trigger before update signal old new prevent reduction decrease test update must fail
+DELIMITER $$
+CREATE TRIGGER trg_no_grant_cut
+BEFORE UPDATE ON observer
+FOR EACH ROW
+BEGIN
+  IF NEW.Grant_Rate < OLD.Grant_Rate THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Grant rate cannot be reduced';
+  END IF;
+END $$
+DELIMITER ;
+UPDATE observer SET Grant_Rate = 400 WHERE Observer_ID = 12;
+UPDATE observer SET Grant_Rate = 900 WHERE Observer_ID = 12;
+SELECT Observer_ID, Grant_Rate FROM observer WHERE Observer_ID = 12;
+
+Q: Create an archive table, then an AFTER DELETE trigger on session_log that copies the deleted row with today's date into it. Test it by deleting log 3.
+K: audit archive log table after delete trigger old current_date auto_increment record deleted test
+CREATE TABLE session_archive (
+  Archive_ID INT AUTO_INCREMENT PRIMARY KEY,
+  Log_ID INT NOT NULL,
+  Observer_ID INT NOT NULL,
+  Night_Hours DECIMAL(6,1) NOT NULL,
+  Removed_On DATE NOT NULL
+);
+CREATE TRIGGER trg_archive_session
+AFTER DELETE ON session_log
+FOR EACH ROW
+INSERT INTO session_archive (Log_ID, Observer_ID, Night_Hours, Removed_On)
+VALUES (OLD.Log_ID, OLD.Observer_ID, OLD.Night_Hours, CURRENT_DATE());
+DELETE FROM session_log WHERE Log_ID = 3;
+SELECT * FROM session_archive;
+
+Q: Observers who joined between 2022 and 2024, whose specialty contains 'Optics' or 'Radio' or 'Solar', and whose grant rate is at least 500
+K: and or brackets parentheses like contains between multiple conditions all of the following
+SELECT Observer_ID, Observer_Name, Specialty, Grant_Rate, Start_Date
+FROM observer
+WHERE Start_Date BETWEEN '2022-01-01' AND '2024-12-31'
+  AND (Specialty LIKE '%Optics%' OR Specialty LIKE '%Radio%' OR Specialty LIKE '%Solar%')
+  AND Grant_Rate >= 500
+ORDER BY Grant_Rate DESC;
+
+Q: Using a derived table of average grant rate per site, show sites above the overall average with the overall average and the difference
+K: derived table subquery in from clause average per group company wide overall average scalar subquery difference exceeds
+SELECT b.Site_ID, b.Site_Name, ba.Avg_Rate,
+       (SELECT AVG(Grant_Rate) FROM observer) AS Overall_Avg,
+       ba.Avg_Rate - (SELECT AVG(Grant_Rate) FROM observer) AS Difference
+FROM (SELECT Site_ID, AVG(Grant_Rate) AS Avg_Rate
+      FROM observer
+      GROUP BY Site_ID) AS ba
+JOIN site b ON ba.Site_ID = b.Site_ID
+WHERE ba.Avg_Rate > (SELECT AVG(Grant_Rate) FROM observer)
+ORDER BY Difference DESC;
+
+Q: Rank observers by grant rate inside each site
+K: window function rank dense_rank over partition by order by position within each group
+SELECT Site_ID, Observer_Name, Grant_Rate,
+       RANK() OVER (PARTITION BY Site_ID ORDER BY Grant_Rate DESC) AS Rate_Rank
+FROM observer
+ORDER BY Site_ID, Rate_Rank;
+
+Q: The two observers with the highest grant rate at every site
+K: top n per group highest in each window row_number partition derived table
+SELECT Site_ID, Observer_Name, Grant_Rate
+FROM (SELECT Site_ID, Observer_Name, Grant_Rate,
+             ROW_NUMBER() OVER (PARTITION BY Site_ID ORDER BY Grant_Rate DESC) AS rn
+      FROM observer) AS ranked
+WHERE rn <= 2
+ORDER BY Site_ID, Grant_Rate DESC;
+
+Q: Running total of grant_payment amounts by date, and the change from the previous grant_payment
+K: running total cumulative sum over order by window lag previous next lead
+SELECT Payment_ID, Paid_On, Amount,
+       SUM(Amount) OVER (ORDER BY Paid_On, Payment_ID) AS Running_Total,
+       Amount - LAG(Amount) OVER (ORDER BY Paid_On, Payment_ID) AS Change_From_Previous
+FROM grant_payment
+ORDER BY Paid_On, Payment_ID;
+
+Q: Show every observer under mentor 1 at any depth, with the level
+K: recursive cte with recursive hierarchy manager reports chain tree level depth
+WITH RECURSIVE chain AS (
+  SELECT Observer_ID, Observer_Name, Mentor_ID, 1 AS Level
+  FROM observer WHERE Mentor_ID = 1
+  UNION ALL
+  SELECT s.Observer_ID, s.Observer_Name, s.Mentor_ID, c.Level + 1
+  FROM observer s JOIN chain c ON s.Mentor_ID = c.Observer_ID
+)
+SELECT * FROM chain ORDER BY Level, Observer_ID;
+
+Q: Each site's share of all night hours as a percentage
+K: percentage percent of total share ratio proportion round
+SELECT s.Site_ID, SUM(t.Night_Hours) AS Site_Hours,
+       ROUND(100 * SUM(t.Night_Hours) / (SELECT SUM(Night_Hours) FROM session_log), 2) AS Percent_Of_All
+FROM session_log t
+JOIN observer s ON t.Observer_ID = s.Observer_ID
+GROUP BY s.Site_ID
+ORDER BY Percent_Of_All DESC;
+
+Q: For each agency, the number of paid and unpaid payments and the unpaid total
+K: conditional aggregation sum case when count case pivot paid unpaid per category
+SELECT Agency_ID,
+       SUM(CASE WHEN Cleared = 1 THEN 1 ELSE 0 END) AS Cleared_Payments,
+       SUM(CASE WHEN Cleared = 0 THEN 1 ELSE 0 END) AS Open_Payments,
+       SUM(CASE WHEN Cleared = 0 THEN Amount ELSE 0 END) AS Open_Total
+FROM grant_payment
+GROUP BY Agency_ID;
+
+Q: Observers who have never logged hours on a survey that is 'Closed'
+K: not exists correlated subquery never none without anti join
+SELECT s.Observer_ID, s.Observer_Name
+FROM observer s
+WHERE NOT EXISTS (SELECT 1
+                  FROM session_log t
+                  JOIN survey j ON t.Survey_ID = j.Survey_ID
+                  WHERE t.Observer_ID = s.Observer_ID AND j.Status = 'Closed');
+
+Q: Observers whose grant rate is above the average of their own site
+K: correlated subquery compared with own group average same department
+SELECT s.Observer_ID, s.Observer_Name, s.Site_ID, s.Grant_Rate
+FROM observer s
+WHERE s.Grant_Rate > (SELECT AVG(x.Grant_Rate) FROM observer x WHERE x.Site_ID = s.Site_ID);
+
+Q: The second highest grant rate
+K: second highest nth largest limit offset distinct max less than max
+SELECT MAX(Grant_Rate) AS Second_Highest
+FROM observer
+WHERE Grant_Rate < (SELECT MAX(Grant_Rate) FROM observer);
+
+Q: Days between each grant_payment and today, and payments older than 30 days
+K: datediff curdate days between dates age overdue timestampdiff months
+SELECT Payment_ID, Paid_On, DATEDIFF(CURDATE(), Paid_On) AS Days_Old,
+       TIMESTAMPDIFF(MONTH, Paid_On, CURDATE()) AS Months_Old
+FROM grant_payment
+WHERE DATEDIFF(CURDATE(), Paid_On) > 30;
+

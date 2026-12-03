@@ -25,12 +25,12 @@ using System.Reflection;
 [assembly: AssemblyProduct("TEXTtoSQL")]
 [assembly: AssemblyCompany("THENABILMAN")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Mohammad Ali Nabil. MIT License.")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 static class Brand
 {
-    public const string Name = "TEXTtoSQL", Author = "THENABILMAN", Version = "1.2";
+    public const string Name = "TEXTtoSQL", Author = "THENABILMAN", Version = "1.3";
     public const string Line = Name + " by " + Author;
 }
 
@@ -257,7 +257,19 @@ class Sandbox
     public SqlResult Run(string sql)
     {
         bool read = IsReadOnly(sql);
-        return Client("SET SESSION max_statement_time=12; " + (read ? "SET SESSION sql_select_limit=300; " : "") + "\n" + sql, "-t -vv", true, 25);
+        // a trigger or procedure that raises its own error is tested with statements that must fail:
+        // run past them, and count only the other errors
+        bool signal = !read && Regex.IsMatch(sql, @"\bSIGNAL\s+SQLSTATE\b", RegexOptions.IgnoreCase);
+        var r = Client("SET SESSION max_statement_time=12; " + (read ? "SET SESSION sql_select_limit=300; " : "") + "\n" + sql, "-t -vv" + (signal ? " --force" : ""), true, 25);
+        if (signal && !r.Error.StartsWith("The query took"))
+        {   // with --force the client exits with 0 even after errors, so read the ERROR lines
+            var lines = r.Error.Replace("\r", "").Split('\n').Where(l => l.StartsWith("ERROR")).ToList();
+            var other = lines.Where(l => !l.StartsWith("ERROR 1644")).ToList();
+            r.Ok = other.Count == 0; r.Error = string.Join("\n", other);
+            if (lines.Count > other.Count)
+                r.Output += "\nRaised by the SIGNAL, as the test expects:\n" + string.Join("\n", lines.Where(l => l.StartsWith("ERROR 1644")).Select(l => Regex.Replace(l, @"^ERROR 1644 \(\w+\) at line \d+:\s*", "  "))) + "\n";
+        }
+        return r;
     }
     // strict GROUP BY check, as taught in Lab Manual 04
     public SqlResult RunStrict(string sql)
@@ -408,6 +420,13 @@ class Assistant
 {
     public readonly Sandbox Db = new Sandbox(); public readonly Llm Llm = new Llm();
     public readonly Knowledge Know = new Knowledge(Paths.At("knowledge", "manual_examples.txt"));
+    // harder patterns, kept apart so that ordinary questions retrieve exactly the same lab examples as before
+    public readonly Knowledge Advanced = new Knowledge(Paths.At("knowledge", "advanced_examples.txt"));
+    static bool IsAdvanced(string q)
+    {
+        return Regex.IsMatch(q, @"\b(test (it|this)|SIGNAL|derived table|subquery in the FROM|window function|RANK|DENSE_RANK|ROW_NUMBER|PARTITION BY|running total|cumulative|recursive|hierarchy|at any depth|percentage|percent of|share of|per hour|per unit|multiply(ing)?|second highest|top \d+ (per|in each|of each|of every)|in each .* rank|conditional aggregat|NOT EXISTS|never|LAG|LEAD)\b", RegexOptions.IgnoreCase)
+            || Regex.IsMatch(q, @"\bcontains?\s+'[^']+'\s*,?\s*(or|,)", RegexOptions.IgnoreCase);
+    }
     public bool KeepChanges; readonly List<string> kept = new List<string>();
     const int SchemaBudget = 6500;
 
@@ -497,6 +516,7 @@ class Assistant
             if (Regex.IsMatch(q, @"\bdescending\b|highest first", RegexOptions.IgnoreCase) && !has("DESC")) bad.Add("the sort must be DESC");
             if (!Regex.IsMatch(q, @"\bdescending\b|\bDESC\b|highest|largest|most|top|latest|newest|recent|last|max|desc", RegexOptions.IgnoreCase) && Regex.IsMatch(q, "ascending|alphabetical", RegexOptions.IgnoreCase) && has("DESC")) bad.Add("the sort must be ascending");
         }
+        if (!has("SIGNAL"))   // in a SIGNAL trigger the comparison is the opposite of the rule it protects
         foreach (Match m in Regex.Matches(q, @"\b(at least|at most|more than|greater than|less than|fewer than|over|exceed(?:s|ing)?)\s+(?:BDT|\$|Tk\.?)?\s*([\d][\d,]*(?:\.\d+)?)", RegexOptions.IgnoreCase))
         {
             string n = Regex.Escape(m.Groups[2].Value.Replace(",", "")); string w = m.Groups[1].Value.ToLower();
@@ -506,7 +526,217 @@ class Assistant
         }
         foreach (Match m in Regex.Matches(q, @"(?<![A-Za-z])['""‘“]([^'""‘’“”]{2,40})['""’”](?![A-Za-z])"))
             if (sql.IndexOf(m.Groups[1].Value, StringComparison.OrdinalIgnoreCase) < 0) bad.Add("the value '" + m.Groups[1].Value + "' is missing");
+        // a rate or multiplier stated in the question must be in the SQL
+        string qn = Regex.Replace(q, @"['""‘“][^'""‘’“”]*['""’”]", " ");
+        var nums = new HashSet<decimal>(Regex.Matches(noStr, @"(?<![\w.])\d+(?:\.\d+)?(?![\w.])").Cast<Match>().Select(m => decimal.Parse(m.Value, CultureInfo.InvariantCulture)));
+        foreach (Match m in Regex.Matches(qn, @"(?<![\w.,])(\d[\d,]*(?:\.\d+)?)\s*(?:BDT|Tk\.?|taka|USD|dollars?)?\s*(?:per|an?|each|for each)\s+(?:hour|unit|day|item|month|year|week|night|person|kg|km|minute|page|seat|piece|copy|order|student|credit)\b" +
+            @"|\bmultiply(?:ing)?\s+(?:it\s+|them\s+)?(?:by\s+)?(\d[\d,]*(?:\.\d+)?)|\bmultiply(?:ing)?\s+[^.;]{1,50}?\bby\s+(\d[\d,]*(?:\.\d+)?)|[*×]\s*(\d+(?:\.\d+)?)", RegexOptions.IgnoreCase))
+        {
+            var g = m.Groups.Cast<Group>().Skip(1).First(x => x.Success).Value;
+            decimal v; if (!decimal.TryParse(g.Replace(",", ""), NumberStyles.Number, CultureInfo.InvariantCulture, out v)) continue;
+            if (!nums.Contains(v)) bad.Add("the number " + g.Replace(",", "") + " from the question is not used");
+        }
+        // "contains 'X'" is a pattern match, not an equality
+        foreach (Match m in Regex.Matches(q, @"\b(?:contains?|containing|includes?)\b([^.;]*)", RegexOptions.IgnoreCase))
+            foreach (Match v in Regex.Matches(m.Groups[1].Value, @"['‘]([^'’]{2,40})['’]"))
+                if (sql.IndexOf("%" + v.Groups[1].Value, StringComparison.OrdinalIgnoreCase) < 0 && !Regex.IsMatch(sql, @"\b(LOCATE|INSTR|REGEXP|RLIKE)\b", RegexOptions.IgnoreCase))
+                    bad.Add("'contains " + v.Groups[1].Value + "' needs LIKE '%" + v.Groups[1].Value + "%'");
+        foreach (Match m in Regex.Matches(q, @"\(([A-Za-z]\w*_\w+)\)"))
+            if (!Db.Tables.Any(t => t.Cols.Any(x => x.Name.Equals(m.Groups[1].Value, StringComparison.OrdinalIgnoreCase))) && !has(m.Groups[1].Value))
+                bad.Add("the name " + m.Groups[1].Value + " requested in the question is missing");
+        // a column given in brackets, like "Customer City (City)", keeps its own name
+        foreach (Match m in Regex.Matches(q, @"\(([A-Za-z]\w*)\)"))
+        {
+            string c = m.Groups[1].Value;
+            if (!Db.Tables.Any(t => t.Cols.Any(x => x.Name.Equals(c, StringComparison.OrdinalIgnoreCase)))) continue;
+            var al = Regex.Match(sql, @"(?<![\w(])(?:\w+\.)?" + Regex.Escape(c) + @"\s+AS\s+(\w+)", RegexOptions.IgnoreCase);
+            if (al.Success && !al.Groups[1].Value.Equals(c, StringComparison.OrdinalIgnoreCase)) bad.Add("keep the column name " + c + " as it is, without the alias " + al.Groups[1].Value);
+        }
+        // AND mixed with OR at the same bracket level
+        string flat = Regex.Replace(noStr, @"--[^\n]*|/\*.*?\*/", " ", RegexOptions.Singleline);
+        flat = Regex.Replace(flat, @"\bBETWEEN\s+(\([^()]*\)|[^\s()]+)\s+AND\b", "BETWEEN $1 ", RegexOptions.IgnoreCase);
+        var lv = new Stack<int>(); lv.Push(0);
+        foreach (Match m in Regex.Matches(flat, @"[(),;]|\b(AND|OR|SELECT|FROM|WHERE|HAVING|ON|WHEN|THEN|ELSE|ELSEIF|IF|SET|ORDER|GROUP|LIMIT|JOIN|END|UNION|VALUES|RETURN)\b", RegexOptions.IgnoreCase))
+        {
+            string t = m.Value.ToUpperInvariant();
+            if (t == "(") { lv.Push(0); continue; }
+            if (t == ")") { if (lv.Count > 1) lv.Pop(); continue; }
+            int f = lv.Pop(); f = t == "AND" ? f | 1 : t == "OR" ? f | 2 : 0; lv.Push(f);
+            if (f == 3) { bad.Add("AND and OR are mixed without brackets: put brackets around the OR alternatives"); break; }
+        }
+        if (Regex.IsMatch(q, @"derived table|subquery in the FROM|inline view", RegexOptions.IgnoreCase) && !Regex.IsMatch(noStr, @"\b(FROM|JOIN)\s*\(\s*SELECT\b", RegexOptions.IgnoreCase))
+            bad.Add("the question asks for a derived table: FROM (SELECT ...) AS name, not WITH");
+        // "Test it by/with/for ...": the test statements must follow the definition
+        if (Regex.IsMatch(q, @"\b(test|demonstrate|verify) (it|this|the (trigger|procedure|function))\b", RegexOptions.IgnoreCase)
+            && Regex.IsMatch(sql, @"\bCREATE\s+(OR\s+REPLACE\s+)?(PROCEDURE|FUNCTION|TRIGGER)\b", RegexOptions.IgnoreCase))
+        {
+            int cr = Regex.Match(noStr, @"\bCREATE\s+(OR\s+REPLACE\s+)?(PROCEDURE|FUNCTION|TRIGGER)\b", RegexOptions.IgnoreCase).Index;
+            var dm = Regex.Matches(noStr, @"^\s*DELIMITER\s*;\s*$", RegexOptions.IgnoreCase | RegexOptions.Multiline).Cast<Match>().Where(x => x.Index > cr).ToList();
+            string tail = dm.Count > 0 ? noStr.Substring(dm[0].Index + dm[0].Length) : "";
+            if (dm.Count == 0) { var cm = Regex.Match(noStr, @"\bCREATE\s+(OR\s+REPLACE\s+)?TRIGGER\b[^;]*;", RegexOptions.IgnoreCase); if (cm.Success) tail = noStr.Substring(cm.Index + cm.Length); }
+            if (!Regex.IsMatch(tail, @"\b(CALL|UPDATE|INSERT|DELETE|SELECT)\b", RegexOptions.IgnoreCase)) bad.Add("the question asks to test it: add the test statements after the definition");
+            else if (Regex.IsMatch(sql, @"\bOUT\s+\w+", RegexOptions.IgnoreCase) && Regex.IsMatch(tail, @"\bCALL\b", RegexOptions.IgnoreCase) && !Regex.IsMatch(tail, @"\bSELECT\s+@", RegexOptions.IgnoreCase))
+                bad.Add("after the CALL, SELECT the @ variables to show the OUT values");
+        }
         return bad.Distinct().Take(4).ToList();
+    }
+
+    // ---- repairs that need no model: applied when a check fails, kept only if the result is better
+
+    // the same text with strings and comments blanked out, so positions still match
+    static string Mask(string sql)
+    {
+        return Regex.Replace(sql, @"'(?:[^'\\]|\\.|'')*'|--[^\n]*|/\*.*?\*/", m => m.Value[0] == '\'' ? "'" + new string('x', m.Length - 2) + "'" : new string(' ', m.Length), RegexOptions.Singleline);
+    }
+    static int Close(string mask, int open)   // index of the bracket that closes mask[open]
+    {
+        for (int i = open, d = 0; i < mask.Length; i++) { if (mask[i] == '(') d++; else if (mask[i] == ')' && --d == 0) return i; }
+        return -1;
+    }
+    // WHERE a AND b OR c OR d AND e  ->  WHERE a AND (b OR c OR d) AND e
+    static string BracketOrs(string sql)
+    {
+        string mask = Mask(sql);
+        var toks = Regex.Matches(mask, @"[();]|\b(WHERE|HAVING|AND|OR|BETWEEN|CASE|GROUP|ORDER|LIMIT|UNION|WINDOW)\b", RegexOptions.IgnoreCase).Cast<Match>().ToList();
+        var ins = new List<KeyValuePair<int, string>>();
+        for (int k = 0; k < toks.Count; k++)
+        {
+            string t = toks[k].Value.ToUpperInvariant(); if (t != "WHERE" && t != "HAVING") continue;
+            int depth = 0, start = toks[k].Index + toks[k].Length, end = mask.Length; bool betw = false, skip = false; var conn = new List<Match>();
+            for (int j = k + 1; j < toks.Count; j++)
+            {
+                var m = toks[j]; string u = m.Value.ToUpperInvariant();
+                if (u == "(") { depth++; continue; }
+                if (u == ")") { if (depth == 0) { end = m.Index; break; } depth--; continue; }
+                if (depth > 0) continue;
+                if (u == "CASE") { skip = true; continue; }
+                if (u == "BETWEEN") { betw = true; continue; }
+                if (u == "AND" && betw) { betw = false; continue; }
+                if (u == "AND" || u == "OR") { conn.Add(m); continue; }
+                end = m.Index; break;
+            }
+            if (skip || !conn.Any(c => c.Value.Equals("OR", StringComparison.OrdinalIgnoreCase)) || !conn.Any(c => c.Value.Equals("AND", StringComparison.OrdinalIgnoreCase))) continue;
+            var s = new List<int> { start }; var e = new List<int>();
+            foreach (var c in conn) { e.Add(c.Index); s.Add(c.Index + c.Length); }
+            e.Add(end);
+            for (int a = 0; a < conn.Count; a++)
+            {
+                if (!conn[a].Value.Equals("OR", StringComparison.OrdinalIgnoreCase) || (a > 0 && conn[a - 1].Value.Equals("OR", StringComparison.OrdinalIgnoreCase))) continue;
+                int b = a; while (b + 1 < conn.Count && conn[b + 1].Value.Equals("OR", StringComparison.OrdinalIgnoreCase)) b++;
+                int p = s[a]; while (p < mask.Length && char.IsWhiteSpace(mask[p])) p++;
+                int q = e[b + 1]; while (q > p && char.IsWhiteSpace(mask[q - 1])) q--;
+                ins.Add(new KeyValuePair<int, string>(p, "(")); ins.Add(new KeyValuePair<int, string>(q, ")"));
+            }
+        }
+        foreach (var x in ins.OrderByDescending(x => x.Key)) sql = sql.Insert(x.Key, x.Value);
+        return sql;
+    }
+    // WITH d AS (SELECT ...) SELECT ... FROM d  ->  SELECT ... FROM (SELECT ...) AS d
+    static string InlineCte(string sql)
+    {
+        sql = Regex.Replace(sql, @"^\s*--[^\n]*\n", "", RegexOptions.Multiline).Trim();
+        var m = Regex.Match(sql, @"^WITH\s+(\w+)\s+AS\s*\(", RegexOptions.IgnoreCase);
+        if (!m.Success) return sql;
+        string mask = Mask(sql); int close = Close(mask, m.Index + m.Length - 1);
+        if (close < 0 || Regex.IsMatch(sql.Substring(close + 1), @"^\s*,")) return sql;
+        string name = m.Groups[1].Value, body = sql.Substring(m.Index + m.Length, close - m.Index - m.Length).Trim(), rest = sql.Substring(close + 1).Trim();
+        return Regex.Replace(rest, @"\b(FROM|JOIN)\s+" + Regex.Escape(name) + @"\b(?:\s+(?:AS\s+)?(?!(?:ON|WHERE|JOIN|GROUP|ORDER|LEFT|RIGHT|INNER|CROSS|NATURAL|LIMIT|HAVING|USING)\b)(\w+))?",
+            x => x.Groups[1].Value + " (" + body + ") AS " + (x.Groups[2].Success ? x.Groups[2].Value : name), RegexOptions.IgnoreCase);
+    }
+    // (SELECT AVG(x) FROM t) AS Overall ... a - Overall  ->  a - (SELECT AVG(x) FROM t)
+    static string ExpandAlias(string sql, string alias)
+    {
+        string mask = Mask(sql);
+        var d = Regex.Match(mask, @"\)\s+AS\s+" + Regex.Escape(alias) + @"\b", RegexOptions.IgnoreCase);
+        if (!d.Success) return sql;
+        int open = -1;
+        for (int i = d.Index, depth = 0; i >= 0; i--) { if (mask[i] == ')') depth++; else if (mask[i] == '(' && --depth == 0) { open = i; break; } }
+        if (open < 0) return sql;
+        string expr = sql.Substring(open, d.Index - open + 1);
+        if (!Regex.IsMatch(expr, @"^\(\s*SELECT\b", RegexOptions.IgnoreCase)) return sql;
+        return Regex.Replace(sql, @"(?<![\w.@])(AS\s+)?" + Regex.Escape(alias) + @"(?!\w)", x => x.Groups[1].Success || x.Index < d.Index ? x.Value : expr, RegexOptions.IgnoreCase);
+    }
+    // AVG(col) in the outer query, where no table of that query has col  ->  (SELECT AVG(col) FROM owner)
+    string ScalarAggregate(string sql, string col)
+    {
+        var owners = Db.Tables.Where(t => !t.IsView && t.Cols.Any(c => c.Name.Equals(col, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (owners.Count != 1) return sql;
+        string real = owners[0].Cols.First(c => c.Name.Equals(col, StringComparison.OrdinalIgnoreCase)).Name, mask = Mask(sql);
+        var hits = Regex.Matches(mask, @"\b(AVG|SUM|MIN|MAX)\s*\(\s*" + Regex.Escape(col) + @"\s*\)", RegexOptions.IgnoreCase).Cast<Match>().ToList();
+        var outer = new List<Match>();
+        foreach (var m in hits)
+        {   // skip calls that sit inside a subquery
+            var open = new Stack<bool>();
+            for (int i = 0; i < m.Index; i++)
+                if (mask[i] == '(') open.Push(Regex.IsMatch(mask.Substring(i + 1, Math.Min(12, mask.Length - i - 1)), @"^\s*SELECT\b", RegexOptions.IgnoreCase));
+                else if (mask[i] == ')' && open.Count > 0) open.Pop();
+            if (!open.Contains(true)) outer.Add(m);
+        }
+        foreach (var m in outer.OrderByDescending(x => x.Index))
+            sql = sql.Substring(0, m.Index) + "(SELECT " + m.Groups[1].Value.ToUpperInvariant() + "(" + real + ") FROM " + owners[0].Name + ")" + sql.Substring(m.Index + m.Length);
+        return sql;
+    }
+    // job_role IN ('A', 'B') when the question says "contains 'A', 'B'"  ->  (job_role LIKE '%A%' OR job_role LIKE '%B%')
+    static string ContainsToLike(string sql, List<string> vals)
+    {
+        var set = new HashSet<string>(vals, StringComparer.OrdinalIgnoreCase);
+        sql = Regex.Replace(sql, @"([\w.]+)\s+IN\s*\(\s*('[^']*'(?:\s*,\s*'[^']*')*)\s*\)", m =>
+        {
+            var v = Regex.Matches(m.Groups[2].Value, @"'([^']*)'").Cast<Match>().Select(x => x.Groups[1].Value).ToList();
+            return v.All(set.Contains) ? "(" + string.Join(" OR ", v.Select(x => m.Groups[1].Value + " LIKE '%" + x + "%'")) + ")" : m.Value;
+        }, RegexOptions.IgnoreCase);
+        foreach (var v in vals) sql = Regex.Replace(sql, @"([\w.]+)\s*=\s*'" + Regex.Escape(v) + "'", "$1 LIKE '%" + v.Replace("$", "$$") + "%'", RegexOptions.IgnoreCase);
+        return sql;
+    }
+    string AutoFix(string sql, List<string> lint, string err)
+    {
+        string f = sql;
+        var uc = Regex.Match(err ?? "", @"Unknown column '([^'.]+)'");
+        if (uc.Success) { f = ExpandAlias(f, uc.Groups[1].Value); f = ScalarAggregate(f, uc.Groups[1].Value); }
+        var like = lint.Select(l => Regex.Match(l, @"^'contains (.+)' needs LIKE")).Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
+        if (like.Count > 0) f = ContainsToLike(f, like);
+        foreach (var l in lint)
+        {
+            var k = Regex.Match(l, @"^keep the column name (\w+) as it is, without the alias (\w+)");
+            if (k.Success) f = Regex.Replace(f, @"(?<![\w(])((?:\w+\.)?" + Regex.Escape(k.Groups[1].Value) + @")\s+AS\s+" + Regex.Escape(k.Groups[2].Value) + @"\b", "$1", RegexOptions.IgnoreCase);
+            if (l.StartsWith("AND and OR are mixed")) f = BracketOrs(f);
+            if (l.StartsWith("the question asks for a derived table")) f = InlineCte(f);
+        }
+        return f;
+    }
+
+    // short reminders added under the question for patterns a small model often gets wrong
+    string Tips(string q)
+    {
+        var t = new List<string>();
+        if (Regex.IsMatch(q, @"\b(contains?|containing)\s+['‘]", RegexOptions.IgnoreCase))
+            t.Add("'contains X' is col LIKE '%X%'. Several alternatives go in brackets: AND (col LIKE '%X%' OR col LIKE '%Y%').");
+        if (Regex.IsMatch(q, @"\bper (hour|unit|day|item|night|person)\b|\bmultiply", RegexOptions.IgnoreCase))
+            t.Add("Use the rate or multiplier from the question exactly as written.");
+        if (Regex.IsMatch(q, @"derived table|subquery in the FROM", RegexOptions.IgnoreCase))
+            t.Add("Write the derived table inside FROM: FROM (SELECT ... GROUP BY ...) AS da JOIN ... ON ... Do not use WITH.");
+        if (Regex.IsMatch(q, @"company[- ]wide|overall|whole company|entire|all employees", RegexOptions.IgnoreCase) && Regex.IsMatch(q, @"average|total|sum|maximum|minimum", RegexOptions.IgnoreCase))
+            t.Add("An overall value is a scalar subquery such as (SELECT AVG(col) FROM table). Write it again wherever it is needed; never put AVG/SUM directly in WHERE.");
+        if (Regex.IsMatch(q, @"\btest (it|this)\b", RegexOptions.IgnoreCase) && Regex.IsMatch(q, @"\binsert", RegexOptions.IgnoreCase))
+        {
+            var tb = Db.Tables.FirstOrDefault(x => Regex.IsMatch(q, @"\bon (the )?`?" + Regex.Escape(x.Name) + @"\b", RegexOptions.IgnoreCase));
+            if (tb != null) try
+            {
+                var row = Db.Rows("SELECT * FROM `" + tb.Name + "` LIMIT 1").FirstOrDefault();
+                if (row != null && row.Length == tb.Cols.Count)
+                {
+                    var vals = tb.Cols.Select((c, i) => row[i] == "NULL" || Regex.IsMatch(c.Type, @"^(INT|BIGINT|SMALLINT|TINYINT|DECIMAL|FLOAT|DOUBLE|NUMERIC)", RegexOptions.IgnoreCase) ? row[i] : "'" + row[i].Replace("'", "''") + "'");
+                    string tip = "A valid row of " + tb.Name + " is: INSERT INTO " + tb.Name + " (" + string.Join(", ", tb.Cols.Select(c => c.Name)) + ") VALUES (" + string.Join(", ", vals) + ");";
+                    var pk = tb.Cols.FirstOrDefault(c => c.Pk && Regex.IsMatch(c.Type, "INT", RegexOptions.IgnoreCase));
+                    if (pk != null) { var n = Db.Rows("SELECT MAX(`" + pk.Name + "`) + 1 FROM `" + tb.Name + "`").FirstOrDefault(); if (n != null) tip += " Give " + pk.Name + " a new value such as " + n[0] + " and change only what the test needs."; }
+                    t.Add(tip);
+                }
+            }
+            catch { }
+        }
+        if (Regex.IsMatch(q, @"\b(test|demonstrate) (it|this)\b", RegexOptions.IgnoreCase))
+            t.Add("After DELIMITER ; write every test statement the question asks for (for OUT parameters: CALL p(1, @a, @b); SELECT @a, @b;). A test that must fail is expected to raise the error.");
+        return t.Count == 0 ? "" : "\nNotes:\n- " + string.Join("\n- ", t);
     }
 
     void Restore()
@@ -556,14 +786,20 @@ class Assistant
         }
         int nEx; if (!int.TryParse(Environment.GetEnvironmentVariable("T2S_EX"), out nEx)) nEx = 3;
         var ex = Know.Best(q, nEx, Fits);
+        if (IsAdvanced(q))
+        {   // the closest harder example replaces the weakest lab example and goes last, nearest the question
+            var adv = Advanced.Best(q, 1, Fits);
+            if (adv.Count > 0) { if (ex.Count >= nEx && ex.Count > 0) ex.RemoveAt(0); ex.Add(adv[0]); }
+        }
         var sb = new StringBuilder();
-        string plain = "Answer this question using only the schema above:\n" + q;
+        string tips = Tips(q);
+        string plain = "Answer this question using only the schema above:\n" + q + tips;
         if (ex.Count > 0)
         {
             sb.Append("Examples from the lab manual. They use a DIFFERENT database, so copy only the technique:\n");
             foreach (var e in ex) sb.Append("Q: " + e.Q + "\n" + Disguise(e.Sql) + "\n\n");
         }
-        sb.Append("Now answer this question using only the schema above:\n" + q);
+        sb.Append("Now answer this question using only the schema above:\n" + q + tips);
         string prompt = sys + "<|im_start|>user\n" + sb + "<|im_end|>\n<|im_start|>assistant\n```sql\n";
 
         int bestScore = int.MaxValue; string hints = ""; bool leaked = false;
@@ -581,6 +817,15 @@ class Assistant
             if (r.Ok && ro && Regex.IsMatch(sql, "GROUP\\s+BY", RegexOptions.IgnoreCase)) { var s2 = Db.RunStrict(sql); if (!s2.Ok && s2.Error.Contains("GROUP BY") && !s2.Error.Contains("timeout")) err = ""; if (!s2.Ok && Regex.IsMatch(s2.Error, "1055")) a.Notes.Add("strict"); }
             var lint = Lint(q, sql);
             int score = (r.Ok ? 0 : 100) + lint.Count;
+            string fx = AutoFix(sql, lint, err);
+            if (fx != sql)
+            {   // a repair that needs no model; keep it only if it scores better
+                if (!ro) Restore();
+                var r2 = Db.Run(fx); var l2 = Lint(q, fx); int s2 = (r2.Ok ? 0 : 100) + l2.Count;
+                if (s2 < score) { sql = fx; r = r2; lint = l2; score = s2; err = r2.Ok ? "" : ErrText(r2.Error); }
+            }
+            string log = Environment.GetEnvironmentVariable("T2S_LOG");   // optional trace of every try, for testing
+            if (!string.IsNullOrEmpty(log)) try { File.AppendAllText(log, "=== try " + (i + 1) + ": " + q + "\n" + string.Join("\n", ex.Select(e => "[example] " + e.Q)) + "\n" + sql + "\n[error] " + err + "\n[checks] " + string.Join("; ", lint) + "\n\n"); } catch { }
             if (!ro) { if (r.Ok && lint.Count == 0 && KeepChanges) kept.Add(sql); else Restore(); }
             if (score < bestScore)
             {
@@ -599,7 +844,9 @@ class Assistant
                         string alt = Clean(Llm.Complete(v == 0 ? basePrompt : prompt, 600, v == 0 ? 0 : 0.6, new[] { "```", "<|im_end|>" }, null));
                         if (alt == "" || !Sandbox.IsReadOnly(alt)) continue;
                         if (Regex.Replace(alt, @"\s+", " ").Equals(Regex.Replace(sql, @"\s+", " "), StringComparison.OrdinalIgnoreCase)) { votes.Add(new[] { sql, votes[0][1] }); break; }
-                        var ar = Db.Run(alt); if (!ar.Ok || Lint(q, alt).Count > 0) continue;
+                        var ar = Db.Run(alt); var al = Lint(q, alt);
+                        if (!string.IsNullOrEmpty(log)) try { File.AppendAllText(log, "--- vote " + (v + 1) + "\n" + alt + "\n[error] " + (ar.Ok ? "" : ErrText(ar.Error)) + "\n[checks] " + string.Join("; ", al) + "\n\n"); } catch { }
+                        if (!ar.Ok || al.Count > 0) continue;
                         votes.Add(new[] { alt, Key(ar.Output) });
                         if (votes.Last()[1] == votes[0][1]) break;
                         if (votes.Count == 3 && votes[1][1] == votes[2][1]) { a.Sql = votes[1][0]; a.Output = Db.Run(a.Sql).Output; }
@@ -618,6 +865,13 @@ class Assistant
                 fb += own.Count > 0 ? "Column " + uc.Groups[1].Value + " exists only in: " + string.Join(", ", own.Take(5)) + ".\n" : "No table has a column " + uc.Groups[1].Value + ".\n";
             }
             if (err.Contains("1093")) fb += "Wrap the subquery in a derived table: (SELECT x FROM (SELECT ...) AS t).\n";
+            var fk = Regex.Match(err, @"FOREIGN KEY \(`(\w+)`\) REFERENCES `(\w+)` \(`(\w+)`\)");
+            if (fk.Success) { var ok = Db.Rows("SELECT `" + fk.Groups[3].Value + "` FROM `" + fk.Groups[2].Value + "` LIMIT 3").Select(x => x[0]); fb += fk.Groups[1].Value + " must be an existing " + fk.Groups[2].Value + "." + fk.Groups[3].Value + ", such as " + string.Join(", ", ok) + ".\n"; }
+            var nd = Regex.Match(err, @"Field '(\w+)' doesn't have a default value");
+            if (nd.Success) fb += "Give " + nd.Groups[1].Value + " a value in the INSERT.\n";
+            if (err.Contains("1062")) fb += "That key already exists: use a new key value.\n";
+            if (err.Contains("1111")) fb += "An aggregate cannot be in WHERE: use HAVING, or compare with a scalar subquery (SELECT AVG(col) FROM t).\n";
+            if (err.Contains("1064") && Regex.IsMatch(sql, @"\b(PROCEDURE|TRIGGER|FUNCTION)\b", RegexOptions.IgnoreCase)) fb += "Write DELIMITER $$ before CREATE, end the body with END $$, then DELIMITER ; and the test statements.\n";
             hints += fb;
             bool names = Regex.IsMatch(err, "Unknown column|doesn't exist|Unknown table");
             if (names) foreach (var t in Db.Tables.Where(t => Regex.IsMatch(sql, @"\b" + Regex.Escape(t.Name) + @"\b", RegexOptions.IgnoreCase)).Take(4))
@@ -1433,7 +1687,8 @@ class MainForm : Form
     static readonly string[][] Steps = {
         new[] { "Open a database", "Click Open .sql and pick a script, or drag it onto this window. It loads into a private sandbox; your file is never changed." },
         new[] { "Ask in plain English", "Type one question, or paste a numbered list from a lab sheet. Ctrl+Enter sends. Press Stop to cancel." },
-        new[] { "Check the result", "Every answer is run before you see it. Read the grid, then use Copy SQL, Copy rows or CSV. Notes under a result point at anything to double-check." },
+        new[] { "Check the result", "Every answer is run before you see it. Read the grid, then use Copy SQL, Copy rows or CSV. Notes under a result point at anything to double-check. " +
+            "For triggers and procedures, add \"Test it by ...\" to the question: the tests run too, and an error the trigger is meant to raise is shown under Messages as expected." },
         new[] { "Design from a scenario", "No .sql file? Paste the scenario text and press Design from scenario. You get CREATE TABLE statements with keys, and the new tables become the open database." },
         new[] { "Keep changes", "Off (default): after a question that changes data (INSERT, UPDATE, DELETE, CREATE, ALTER), the data goes back to the original, so every question starts fresh. " +
             "On: a change that ran without errors stays, so the next question sees it (for example, add a column, then fill it). SELECT questions work the same either way." },

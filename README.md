@@ -41,7 +41,7 @@ has **never run**.
 | 🔁 **Self-correction** | Database errors and failed checks go back to the model, up to 3 tries in total |
 | 🗳️ **Second opinion** | Drafts of a read query are compared by their *results*, and disagreement is flagged |
 | 🏗️ **Design from scenario** | Text in; tested tables, keys and relationships out |
-| 📚 **Knows the course** | Learns from 81 lab examples at question time; add your own in a text file |
+| 📚 **Knows the course** | Learns from 81 lab examples at question time, plus 16 harder ones (triggers with tests, procedures, derived tables, window functions, recursive CTEs) used only when a question needs them; add your own in a text file |
 | 📋 **Batch mode** | Paste a whole numbered question sheet |
 | 🖥️ **Database-tool look** | SQL with line numbers, a result grid with column types and NULLs, copy or CSV export, dark and light themes, a built-in guide |
 | 🔒 **Private** | Your data and questions stay on the PC |
@@ -71,7 +71,13 @@ flowchart TD
    copies the technique and not the columns.
 4. **Generation.** A 4-bit transformer writes the SQL through llama.cpp.
 5. **Verification.** The SQL is executed with time limits, then rule checks look for missing aliases, wrong operators,
-   missing sorting, unused columns, or a `SELECT` where a change was asked for.
+   missing sorting, unused columns, or a `SELECT` where a change was asked for. They also catch a rate or multiplier from
+   the question that the SQL never uses, `AND` mixed with `OR` without brackets, a derived table that was asked for but
+   not written, and a "Test it" request with no test statements. Tests that must fail (a trigger's `SIGNAL`) are run
+   to the end and shown as expected errors instead of counting as a failure.
+   Some mistakes are repaired without the model: brackets around `OR` alternatives, `LIKE '%X%'` for "contains",
+   a scalar subquery for an overall average, a `WITH` rewritten as the derived table that was asked for. A repair
+   is kept only if it runs and passes more checks.
 6. **Repair.** The exact database error, plus the columns that really exist, goes back to the model.
 
 ### Design from scenario
@@ -88,7 +94,7 @@ Tested on a real 4 GB RAM Windows 11 PC. Every part was chosen or tuned to be sm
 |---|---|---|
 | AI model | 1.5B weights quantized to 4 bits: from 3.1 GB to **986 MB** | about 1.2 GB |
 | Database | MariaDB with a 24 MB buffer pool and unused features off | about 60 MB |
-| App | One native Windows program of about 150 KB | about 60 MB |
+| App | One native Windows program of about 175 KB | about 60 MB |
 
 - **Survives slow pendrives:** the model is read into RAM once, so answering never waits on USB.
 - **Adapts to the processor:** 14 CPU builds ship in the folder, and llama.cpp loads the one that suits the machine.
@@ -99,7 +105,7 @@ Tested on a real 4 GB RAM Windows 11 PC. Every part was chosen or tuned to be sm
 
 | Layer | Technology |
 |---|---|
-| **App** | C# 5, .NET Framework, WinForms: about 1,800 lines, compiled with the compiler that ships with Windows |
+| **App** | C# 5, .NET Framework, WinForms: about 2,000 lines, compiled with the compiler that ships with Windows |
 | **AI model** | Qwen2.5-Coder 1.5B Instruct, GGUF Q4_K_M |
 | **Inference** | llama.cpp `llama-server`, CPU only, streaming over localhost |
 | **Database** | Portable MariaDB 10.11 |
