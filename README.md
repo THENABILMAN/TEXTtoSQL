@@ -1,5 +1,7 @@
 # ⚡ TEXTtoSQL
 
+**by [THENABILMAN](https://github.com/THENABILMAN)**
+
 ### A complete AI database lab on a pendrive. No internet. No GPU. No installation. Runs on a 4 GB RAM PC.
 
 ![Platform](https://img.shields.io/badge/Windows%2011-4%20GB%20RAM%20tested-0062A3)
@@ -181,4 +183,7 @@ licenses.
 
 ## 👤 Author
 
-**Mohammad Ali Nabil**
+Built by **Mohammad Ali Nabil**, known as **[THENABILMAN](https://github.com/THENABILMAN)**.
+
+If you use or build on TEXTtoSQL, please keep the credit to THENABILMAN; the MIT license requires keeping the
+copyright notice.

@@ -1,3 +1,4 @@
+// TEXTtoSQL by THENABILMAN (Mohammad Ali Nabil) - https://github.com/THENABILMAN/TEXTtoSQL - MIT License
 // Offline Text-to-SQL assistant. Compiles with the csc.exe that ships in Windows (C# 5).
 using System;
 using System.Collections;
@@ -14,6 +15,22 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using System.Reflection;
+
+// shown in the .exe's Properties > Details
+[assembly: AssemblyTitle("TEXTtoSQL by THENABILMAN")]
+[assembly: AssemblyDescription("Offline Text-to-SQL assistant by THENABILMAN")]
+[assembly: AssemblyProduct("TEXTtoSQL")]
+[assembly: AssemblyCompany("THENABILMAN")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Mohammad Ali Nabil (THENABILMAN). MIT License.")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
+
+static class Brand
+{
+    public const string Name = "TEXTtoSQL", Author = "THENABILMAN", Repo = "github.com/THENABILMAN/TEXTtoSQL";
+    public const string Line = Name + " by " + Author + " - " + Repo;
+}
 
 static class Paths
 {
@@ -772,12 +789,12 @@ class MainForm : Form
     readonly Button open = new Button(), send = new Button(), reset = new Button(), save = new Button(), copy = new Button(), design = new Button();
     readonly CheckBox keep = new CheckBox(); readonly Label status = new Label();
     bool ready, busy; string dbFile; string lastSql = "";
-    readonly StringBuilder sqlLog = new StringBuilder();
+    readonly StringBuilder sqlLog = new StringBuilder("-- Made with " + Brand.Line + "\r\n\r\n");
     static readonly Color Ink = Color.FromArgb(28, 33, 40), Accent = Color.FromArgb(0, 98, 155);
 
     public MainForm(string file)
     {
-        Text = "Text to SQL (offline)"; Width = 1080; Height = 700; MinimumSize = new Size(720, 480);
+        Text = "TEXTtoSQL by THENABILMAN (offline)"; Width = 1080; Height = 700; MinimumSize = new Size(720, 480);
         StartPosition = FormStartPosition.CenterScreen; Font = new Font("Segoe UI", 10f); BackColor = Color.White; ForeColor = Ink;
         AllowDrop = true;
         DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
@@ -811,6 +828,7 @@ class MainForm : Form
         ask.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && e.Control) { e.SuppressKeyPress = true; if (!busy) Go(); } };
         FormClosing += (s, e) => { ai.Llm.Cancel = true; Hide(); ai.Stop(); };
 
+        Write(Brand.Line + "\n", Accent, false);
         Write("Starting. Open a database file, then type or paste questions (one, or a numbered list) and press Ask or Ctrl+Enter.\nNo database file? Paste a scenario and press Design from scenario.\n", Color.Gray, false);
         Shown += (s, e) => Bg("Starting the database and the model (slow pendrives need a minute)...", () =>
         {
