@@ -873,28 +873,60 @@ class FlatBtn : Canvas
     }
 }
 
-// the in-app username wordmark, with one thin diagonal cut
+// toolbar corner: TN tile, product name, and the username as a small signature with one thin cut
 class Wordmark : Canvas
 {
     static readonly Font F = Ui.Pick(13f, FontStyle.Regular, "Bahnschrift SemiBold SemiConden", "Bahnschrift SemiBold", "Bahnschrift", "Segoe UI Semibold");
-    public Wordmark() { Size = new Size(132, 30); }
-    protected override void OnPaint(PaintEventArgs e)
+    static readonly Font N = Ui.Pick(11.25f, FontStyle.Regular, "Segoe UI Semibold", "Segoe UI");
+    const int Tile = 26, TextX = 36;
+    public Wordmark() { Size = new Size(TextX + Ui.W(Brand.Name, N) + 6, 34); }
+    // letters of s as one path, with a little extra spacing
+    GraphicsPath Letters(Graphics g, string s, float spacing)
     {
-        var g = e.Graphics; var back = Parent != null ? Parent.BackColor : Ui.C.Panel; g.Clear(back);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = new GraphicsPath())
-        {
-            float x = 0, em = F.SizeInPoints * 96f / 72f;
-            foreach (char ch in Brand.Author)
+        var path = new GraphicsPath(); float x = 0, em = 20f;
+        using (var f = new Font(F.FontFamily, em, F.Style, GraphicsUnit.Pixel))
+            foreach (char ch in s)
             {
                 path.AddString(ch.ToString(), F.FontFamily, (int)F.Style, em, new PointF(x, 0), StringFormat.GenericTypographic);
-                x += g.MeasureString(ch.ToString(), F, PointF.Empty, StringFormat.GenericTypographic).Width + 1.3f;
+                x += g.MeasureString(ch.ToString(), f, PointF.Empty, StringFormat.GenericTypographic).Width + spacing;
             }
-            var b = path.GetBounds();
-            using (var m = new Matrix()) { m.Translate((float)Math.Round(-b.X + 1), (float)Math.Round((Height - b.Height) / 2f - b.Y)); path.Transform(m); }
-            b = path.GetBounds();
-            using (var br = new SolidBrush(Ui.C.Dark ? Ui.C.Inv : Ui.C.Text)) g.FillPath(br, path);
-            using (var p = new Pen(back, 1.6f)) g.DrawLine(p, b.Left + b.Width * .03f, b.Bottom + b.Height * .27f, b.Right - b.Width * .03f, b.Top - b.Height * .35f);
+        return path;
+    }
+    // scale and move a path so it fills width w (or height h) at (x, y)
+    static RectangleF Fit(GraphicsPath p, float x, float y, float w, float h)
+    {
+        var b = p.GetBounds(); float k = w > 0 ? w / b.Width : h / b.Height;
+        using (var m = new Matrix()) { m.Translate(x, y); m.Scale(k, k); m.Translate(-b.X, -b.Y); p.Transform(m); }
+        return p.GetBounds();
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var c = Ui.C; var g = e.Graphics; var back = Parent != null ? Parent.BackColor : c.Panel; g.Clear(back);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        // TN tile with the cut
+        int ty = (Height - Tile) / 2; var tile = c.Dark ? c.Sel : c.Text;
+        using (var r = new GraphicsPath())
+        {
+            int d = 10; r.AddArc(0, ty, d, d, 180, 90); r.AddArc(Tile - d - 1, ty, d, d, 270, 90); r.AddArc(Tile - d - 1, ty + Tile - d - 1, d, d, 0, 90); r.AddArc(0, ty + Tile - d - 1, d, d, 90, 90); r.CloseFigure();
+            using (var br = new SolidBrush(tile)) g.FillPath(br, r);
+        }
+        using (var tn = Letters(g, "TN", 0.5f))
+        {
+            var b0 = tn.GetBounds(); float h = 12f, w = b0.Width * h / b0.Height;
+            Fit(tn, (Tile - w) / 2f, ty + (Tile - h) / 2f, 0, h);
+            using (var br = new SolidBrush(Color.FromArgb(236, 238, 241))) g.FillPath(br, tn);
+        }
+        using (var p = new Pen(tile, 1.5f)) g.DrawLine(p, 3, ty + Tile - 3, Tile - 3, ty + 3);
+        // product name, then the username as a small signature of the same width
+        int nw = Ui.W(Brand.Name, N);
+        g.SmoothingMode = SmoothingMode.None;
+        TextRenderer.DrawText(g, Brand.Name, N, new Point(TextX, 0), c.Text, Ui.F);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var sig = Letters(g, Brand.Author, 2.2f))
+        {
+            var b = Fit(sig, TextX + 1, 22, nw - 1, 0);
+            using (var br = new SolidBrush(Ui.Mix(c.Mute, c.Faint, .45))) g.FillPath(br, sig);
+            using (var p = new Pen(back, 1.1f)) g.DrawLine(p, b.Left + b.Width * .03f, b.Bottom + b.Height * .3f, b.Right - b.Width * .03f, b.Top - b.Height * .4f);
         }
     }
 }
