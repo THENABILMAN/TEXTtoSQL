@@ -1,4 +1,4 @@
-// TEXTtoSQL by THENABILMAN (Mohammad Ali Nabil) - https://github.com/THENABILMAN/TEXTtoSQL - MIT License
+// TEXTtoSQL by Mohammad Ali Nabil - MIT License
 // Offline Text-to-SQL assistant. Compiles with the csc.exe that ships in Windows (C# 5).
 using System;
 using System.Collections;
@@ -22,14 +22,14 @@ using System.Reflection;
 [assembly: AssemblyDescription("Offline Text-to-SQL assistant by THENABILMAN")]
 [assembly: AssemblyProduct("TEXTtoSQL")]
 [assembly: AssemblyCompany("THENABILMAN")]
-[assembly: AssemblyCopyright("Copyright (c) 2026 Mohammad Ali Nabil (THENABILMAN). MIT License.")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Mohammad Ali Nabil. MIT License.")]
 [assembly: AssemblyVersion("1.1.0.0")]
 [assembly: AssemblyFileVersion("1.1.0.0")]
 
 static class Brand
 {
-    public const string Name = "TEXTtoSQL", Author = "THENABILMAN", Repo = "github.com/THENABILMAN/TEXTtoSQL";
-    public const string Line = Name + " by " + Author + " - " + Repo;
+    public const string Name = "TEXTtoSQL", Author = "THENABILMAN";
+    public const string Line = Name + " by " + Author;
 }
 
 static class Paths
