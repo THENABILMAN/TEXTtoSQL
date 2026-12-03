@@ -1435,7 +1435,9 @@ class MainForm : Form
         new[] { "Ask in plain English", "Type one question, or paste a numbered list from a lab sheet. Ctrl+Enter sends. Press Stop to cancel." },
         new[] { "Check the result", "Every answer is run before you see it. Read the grid, then use Copy SQL, Copy rows or CSV. Notes under a result point at anything to double-check." },
         new[] { "Design from a scenario", "No .sql file? Paste the scenario text and press Design from scenario. You get CREATE TABLE statements with keys, and the new tables become the open database." },
-        new[] { "Save and reset", "Save answers writes every question and its SQL to one .sql file. Reset reloads the original data. Keep changes lets INSERT, UPDATE and DELETE carry over to the next question." } };
+        new[] { "Keep changes", "Off (default): after a question that changes data (INSERT, UPDATE, DELETE, CREATE, ALTER), the data goes back to the original, so every question starts fresh. " +
+            "On: a change that ran without errors stays, so the next question sees it (for example, add a column, then fill it). SELECT questions work the same either way." },
+        new[] { "Save and reset", "Save answers writes every question and its SQL to one .sql file. Reset reloads the original data at any time. Your own .sql file is never changed." } };
 
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     int Margin0() { try { return ask.IsHandleCreated ? (int)((long)SendMessage(ask.Handle, 0xD4, IntPtr.Zero, IntPtr.Zero) & 0xFFFF) : 1; } catch { return 1; } }   // EM_GETMARGINS
