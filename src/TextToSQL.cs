@@ -5,6 +5,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -23,12 +25,12 @@ using System.Reflection;
 [assembly: AssemblyProduct("TEXTtoSQL")]
 [assembly: AssemblyCompany("THENABILMAN")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Mohammad Ali Nabil. MIT License.")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 static class Brand
 {
-    public const string Name = "TEXTtoSQL", Author = "THENABILMAN";
+    public const string Name = "TEXTtoSQL", Author = "THENABILMAN", Version = "1.2";
     public const string Line = Name + " by " + Author;
 }
 
@@ -782,54 +784,696 @@ class Assistant
 }
 
 // ------------------------------------------------------------------ window
+// ---------- look and feel: two neutral themes, no accent colours ----------
+class Theme
+{
+    public bool Dark;
+    public Color Bg, Panel, Raise, Line, Text, Mute, Faint, Btn, BtnB, Inv, InvT, Sel, Kw, Str, Num, Com, Head, Alt, Warn, Err;
+    static Color H(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
+    public static Theme Make(bool dark)
+    {
+        return dark
+            ? new Theme { Dark = true, Bg = H(0x141619), Panel = H(0x1a1c20), Raise = H(0x202328), Line = H(0x2b2f35), Text = H(0xd9dce1), Mute = H(0x878d96), Faint = H(0x5d636c), Btn = H(0x22252a), BtnB = H(0x353a41), Inv = H(0xe3e5e8), InvT = H(0x15171a), Sel = H(0x2a2e34), Kw = H(0xa7b3c4), Str = H(0xc4b394), Num = H(0xaab9a2), Com = H(0x6a7079), Head = H(0x1e2125), Alt = H(0x17191c), Warn = H(0xc9a86a), Err = H(0xd08a8a) }
+            : new Theme { Bg = H(0xf3f4f6), Panel = H(0xffffff), Raise = H(0xf7f8f9), Line = H(0xdcdfe3), Text = H(0x1d2026), Mute = H(0x5f6670), Faint = H(0x9aa0a8), Btn = H(0xffffff), BtnB = H(0xcdd1d6), Inv = H(0x1d2026), InvT = H(0xffffff), Sel = H(0xe9ebee), Kw = H(0x34445c), Str = H(0x7a5a2a), Num = H(0x3f6235), Com = H(0x8a9099), Head = H(0xf1f2f4), Alt = H(0xfafbfb), Warn = H(0x8a6420), Err = H(0xa33b3b) };
+    }
+}
+
+static class Ui
+{
+    public static Theme C = Theme.Make(true);
+    public static Action<string> Say = s => { };
+    public static readonly Font Sans = Pick(9.75f, FontStyle.Regular, "Segoe UI"), Semi = Pick(9.75f, FontStyle.Regular, "Segoe UI Semibold", "Segoe UI"),
+        SemiS = Pick(9f, FontStyle.Regular, "Segoe UI Semibold", "Segoe UI"), Small = Pick(8.25f, FontStyle.Regular, "Segoe UI"),
+        Italic = Pick(9.75f, FontStyle.Italic, "Segoe UI"),
+        Mono = Pick(9.75f, FontStyle.Regular, "Cascadia Mono", "Consolas"), MonoM = Pick(9f, FontStyle.Regular, "Cascadia Mono", "Consolas"),
+        MonoS = Pick(8.25f, FontStyle.Regular, "Cascadia Mono", "Consolas"),
+        MonoB = Has("Cascadia Mono SemiBold") ? new Font("Cascadia Mono SemiBold", 9.75f) : new Font(Mono.FontFamily, 9.75f, FontStyle.Bold),
+        Icon = Pick(10f, FontStyle.Regular, "Segoe Fluent Icons", "Segoe MDL2 Assets"), IconS = Pick(7f, FontStyle.Regular, "Segoe Fluent Icons", "Segoe MDL2 Assets"),
+        IconM = Pick(8.5f, FontStyle.Regular, "Segoe Fluent Icons", "Segoe MDL2 Assets");
+    public const TextFormatFlags F = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+    public const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+    public const TextFormatFlags Mid = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+    static bool Has(string n) { try { using (new FontFamily(n)) return true; } catch (ArgumentException) { return false; } }
+    public static Font Pick(float size, FontStyle st, params string[] names)
+    {
+        foreach (var n in names) if (Has(n)) return new Font(n, size, st);
+        return new Font(FontFamily.GenericSansSerif, size, st);
+    }
+    public static void Txt(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags fl) { TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.NoPrefix); }
+    public static int W(string s, Font f) { return TextRenderer.MeasureText(s, f, Size.Empty, F).Width; }
+    public static int WrapH(string s, Font f, int w) { return TextRenderer.MeasureText(s, f, new Size(Math.Max(20, w), int.MaxValue), Wrap).Height; }
+    public static void Fill(Graphics g, Color c, Rectangle r) { using (var b = new SolidBrush(c)) g.FillRectangle(b, r); }
+    public static void HLine(Graphics g, Color c, int x0, int x1, int y) { using (var p = new Pen(c)) g.DrawLine(p, x0, y, x1, y); }
+    public static void VLine(Graphics g, Color c, int x, int y0, int y1) { using (var p = new Pen(c)) g.DrawLine(p, x, y0, x, y1); }
+    public static Color Mix(Color a, Color b, double t) { return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
+    public static void Buffer(Control c) { typeof(Control).GetProperty("DoubleBuffered", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(c, true, null); }
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
+    public static void Scrollbars(Control c) { try { if (c.IsHandleCreated) SetWindowTheme(c.Handle, C.Dark ? "DarkMode_Explorer" : "Explorer", null); } catch { } }
+}
+
+class Canvas : Control
+{
+    public Action<Graphics, Canvas> Painter;
+    public Canvas()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);
+    }
+    protected override void OnPaint(PaintEventArgs e) { if (Painter != null) Painter(e.Graphics, this); }
+}
+
+enum Look { Normal, Quiet, Invert }
+class FlatBtn : Canvas
+{
+    public string Glyph; public Look Kind; public bool On; bool hot, down;
+    public FlatBtn(string text, string glyph, Look kind) { Glyph = glyph; Kind = kind; Height = 28; Text = text; Fit(); }
+    public void Fit() { if (Kind != Look.Invert) Width = Ui.W(Text, Ui.Sans) + (Glyph != null ? 42 : 24); }
+    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Fit(); Invalidate(); }
+    protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); hot = down = false; Invalidate(); }
+    protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var c = Ui.C; var g = e.Graphics; Color bg, fg, gl;
+        if (Kind == Look.Invert) { bg = !Enabled ? c.Sel : down ? Ui.Mix(c.Inv, c.InvT, .2) : hot ? Ui.Mix(c.Inv, c.InvT, .1) : c.Inv; fg = gl = Enabled ? c.InvT : c.Faint; }
+        else
+        {
+            bg = Kind == Look.Normal ? c.Btn : (Parent != null ? Parent.BackColor : c.Panel);
+            if (On || (Enabled && hot)) bg = c.Sel;
+            if (Enabled && down) bg = Ui.Mix(c.Sel, c.Text, .08);
+            fg = !Enabled ? c.Faint : (Kind == Look.Quiet && !On && !hot) ? c.Mute : c.Text; gl = Enabled ? c.Mute : c.Faint;
+        }
+        g.Clear(bg);
+        if (Kind == Look.Normal) using (var p = new Pen(c.BtnB)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        var font = Kind == Look.Invert ? Ui.Semi : Ui.Sans; int tw = Ui.W(Text, font), x = (Width - tw - (Glyph != null ? 22 : 0)) / 2;
+        if (Glyph != null) { Ui.Txt(g, Glyph, Ui.Icon, new Rectangle(x, 0, 16, Height), gl, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding); x += 22; }
+        Ui.Txt(g, Text, font, new Rectangle(x, 0, tw + 6, Height), fg, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+}
+
+// the in-app username wordmark, with one thin diagonal cut
+class Wordmark : Canvas
+{
+    static readonly Font F = Ui.Pick(13f, FontStyle.Regular, "Bahnschrift SemiBold SemiConden", "Bahnschrift SemiBold", "Bahnschrift", "Segoe UI Semibold");
+    public Wordmark() { Size = new Size(132, 30); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; var back = Parent != null ? Parent.BackColor : Ui.C.Panel; g.Clear(back);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = new GraphicsPath())
+        {
+            float x = 0, em = F.SizeInPoints * 96f / 72f;
+            foreach (char ch in Brand.Author)
+            {
+                path.AddString(ch.ToString(), F.FontFamily, (int)F.Style, em, new PointF(x, 0), StringFormat.GenericTypographic);
+                x += g.MeasureString(ch.ToString(), F, PointF.Empty, StringFormat.GenericTypographic).Width + 1.3f;
+            }
+            var b = path.GetBounds();
+            using (var m = new Matrix()) { m.Translate((float)Math.Round(-b.X + 1), (float)Math.Round((Height - b.Height) / 2f - b.Y)); path.Transform(m); }
+            b = path.GetBounds();
+            using (var br = new SolidBrush(Ui.C.Dark ? Ui.C.Inv : Ui.C.Text)) g.FillPath(br, path);
+            using (var p = new Pen(back, 1.6f)) g.DrawLine(p, b.Left + b.Width * .03f, b.Bottom + b.Height * .27f, b.Right - b.Width * .03f, b.Top - b.Height * .35f);
+        }
+    }
+}
+
+// read-only code view: line numbers, wrapping, quiet syntax colours
+class SqlView : Canvas
+{
+    static readonly HashSet<string> Kw = new HashSet<string>(("SELECT FROM WHERE JOIN LEFT RIGHT INNER OUTER CROSS FULL NATURAL ON USING AS AND OR NOT IN IS NULL GROUP BY ORDER HAVING LIMIT OFFSET " +
+        "DISTINCT UNION ALL ANY EXISTS CASE WHEN THEN ELSE END INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE VIEW ALTER DROP ADD PRIMARY KEY FOREIGN REFERENCES " +
+        "UNIQUE DEFAULT CHECK CONSTRAINT INDEX ASC DESC LIKE BETWEEN COUNT SUM AVG MIN MAX WITH RECURSIVE INT INTEGER BIGINT SMALLINT TINYINT VARCHAR CHAR DECIMAL " +
+        "NUMERIC FLOAT DOUBLE DATE DATETIME TIMESTAMP TIME YEAR TEXT BOOLEAN AUTO_INCREMENT IF REPLACE TRUNCATE COLUMN MODIFY CHANGE RENAME CASCADE RESTRICT " +
+        "ROUND NOW CURDATE MONTH DAY IFNULL COALESCE CONCAT UPPER LOWER LENGTH SUBSTRING TRUE FALSE DATEDIFF ENUM DATABASE USE OVER PARTITION").Split(' '));
+    const int GW = 38, PX = 12, PY = 6;
+    static float cw; static int lh;
+    string code = ""; public bool Busy, Gutter = true, Plain, Flat; public int Ink;
+    readonly List<string> segs = new List<string>(); readonly List<byte[]> segK = new List<byte[]>(); readonly List<int> segN = new List<int>(); int wrapW = -1;
+    public SqlView() { if (cw == 0) { cw = (TextRenderer.MeasureText(new string('0', 101), Ui.Mono, Size.Empty, Ui.F).Width - TextRenderer.MeasureText("0", Ui.Mono, Size.Empty, Ui.F).Width) / 100f; lh = Ui.Mono.Height + 3; } }
+    public string Code { get { return code; } set { code = (value ?? "").Replace("\r", "").Replace("\t", "    "); wrapW = -1; Invalidate(); } }
+    public int HeightFor(int w) { Wrap(w); return Math.Max(1, segs.Count) * lh + 2 * PY; }
+    static bool Word(char c) { return char.IsLetterOrDigit(c) || c == '_' || c == '$'; }
+    static byte[] Classify(string s, ref bool block)
+    {
+        var k = new byte[s.Length]; int j = 0, n = s.Length;
+        while (j < n)
+        {
+            char ch = s[j];
+            if (block) { k[j] = 4; if (ch == '*' && j + 1 < n && s[j + 1] == '/') { k[j + 1] = 4; j += 2; block = false; } else j++; continue; }
+            if ((ch == '-' && j + 1 < n && s[j + 1] == '-') || ch == '#') { for (; j < n; j++) k[j] = 4; break; }
+            if (ch == '/' && j + 1 < n && s[j + 1] == '*') { block = true; k[j] = k[j + 1] = 4; j += 2; continue; }
+            if (ch == '\'' || ch == '"' || ch == '`')
+            {
+                int e = j + 1; while (e < n && s[e] != ch) { if (s[e] == '\\') e++; e++; }
+                e = Math.Min(e, n - 1); if (ch != '`') for (int t = j; t <= e; t++) k[t] = 2; j = e + 1; continue;
+            }
+            if (Word(ch))
+            {
+                int e = j; while (e < n && Word(s[e])) e++;
+                string w = s.Substring(j, e - j); decimal d;
+                if (char.IsDigit(ch) && decimal.TryParse(w, NumberStyles.Number, CultureInfo.InvariantCulture, out d)) { while (e < n && (char.IsDigit(s[e]) || s[e] == '.')) e++; for (int t = j; t < e; t++) k[t] = 3; }
+                else if (Kw.Contains(w.ToUpperInvariant()) && !(j > 0 && s[j - 1] == '.')) for (int t = j; t < e; t++) k[t] = 1;
+                j = e; continue;
+            }
+            j++;
+        }
+        return k;
+    }
+    void Wrap(int w)
+    {
+        if (w == wrapW) return; wrapW = w; segs.Clear(); segK.Clear(); segN.Clear();
+        var lines = code.TrimEnd('\n', ' ').Split('\n'); bool block = false;
+        int max = Math.Max(12, (int)((w - (Gutter ? GW : 0) - 2 * PX) / cw));
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string s = lines[i]; var k = Plain ? new byte[s.Length] : Classify(s, ref block); int at = 0; bool first = true;
+            do
+            {
+                int n = Math.Min(max, s.Length - at);
+                if (at + n < s.Length) { int sp = s.LastIndexOf(' ', at + n - 1, n); if (sp > at + max / 2) n = sp - at + 1; }
+                var kk = new byte[n]; Array.Copy(k, at, kk, 0, n);
+                segs.Add(s.Substring(at, n)); segK.Add(kk); segN.Add(first ? i + 1 : 0); at += n; first = false;
+            } while (at < s.Length);
+        }
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var c = Ui.C; var g = e.Graphics; g.Clear(Flat ? c.Panel : c.Raise); Wrap(Width);
+        int x0 = (Gutter ? GW : 0) + PX;
+        if (Gutter) Ui.VLine(g, c.Line, GW - 1, 0, Height);
+        var col = new[] { Ink == 3 ? c.Err : c.Text, c.Kw, c.Str, c.Num, c.Com };
+        for (int i = 0; i < segs.Count; i++)
+        {
+            int y = PY + i * lh; if (y > e.ClipRectangle.Bottom || y + lh < e.ClipRectangle.Top) continue;
+            if (Gutter && segN[i] > 0) Ui.Txt(g, segN[i].ToString(), Ui.Mono, new Rectangle(0, y, GW - 10, lh), c.Faint, TextFormatFlags.Right | TextFormatFlags.NoPadding);
+            string s = segs[i]; var k = segK[i]; int a = 0;
+            while (a < s.Length)
+            {
+                int b = a; while (b < s.Length && k[b] == k[a]) b++;
+                string run = s.Substring(a, b - a);
+                if (run.Trim() != "") TextRenderer.DrawText(g, run, k[a] == 1 && !Busy ? Ui.MonoB : Ui.Mono, new Point((int)(x0 + a * cw), y), Busy ? c.Mute : col[k[a]], Ui.F);
+                a = b;
+            }
+        }
+        if (Busy) { int last = Math.Max(0, segs.Count - 1); int len = segs.Count > 0 ? segs[last].Length : 0; Ui.Fill(g, c.Mute, new Rectangle((int)(x0 + len * cw) + 1, PY + last * lh + 2, (int)cw, lh - 4)); }
+    }
+}
+
+// a mysql -t table, or plain lines between tables
+class Block
+{
+    public List<string> Cols, Types, Lines = new List<string>(); public List<string[]> Rows = new List<string[]>(); public bool[] Num;
+    public static List<Block> Parse(List<string> lines)
+    {
+        var res = new List<Block>(); Block text = null;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            string l = lines[i];
+            if (Regex.IsMatch(l, @"^\+[-+]+\+$") && i + 2 < lines.Count && lines[i + 1].StartsWith("|"))
+            {
+                var cuts = new List<int>(); for (int k = 0; k < l.Length; k++) if (l[k] == '+') cuts.Add(k);
+                var b = new Block { Cols = Cells(lines[i + 1], cuts).Select(x => x.Trim()).ToList() };
+                var raw = new List<string[]>(); int j = i + 3;
+                for (; j < lines.Count && lines[j].StartsWith("|"); j++) raw.Add(Cells(lines[j], cuts));
+                b.Finish(raw); res.Add(b); text = null; i = j; continue;
+            }
+            if (text == null) { text = new Block(); res.Add(text); }
+            text.Lines.Add(l);
+        }
+        return res;
+    }
+    static string[] Cells(string line, List<int> cuts)
+    {
+        var r = new string[cuts.Count - 1];
+        if (line.Length == cuts[cuts.Count - 1] + 1) { for (int k = 0; k < r.Length; k++) r[k] = line.Substring(cuts[k] + 1, cuts[k + 1] - cuts[k] - 1); return r; }
+        var parts = line.Length > 1 ? line.Substring(1, line.Length - 2).Split('|') : new string[0];   // wide characters: split on the bars instead
+        for (int k = 0; k < r.Length; k++) r[k] = k < parts.Length ? parts[k] : "";
+        return r;
+    }
+    void Finish(List<string[]> raw)
+    {
+        int n = Cols.Count; Num = new bool[n]; Types = new List<string>();
+        for (int c = 0; c < n; c++)
+        {
+            bool num = true, any = false, whole = true, date = true, dt = true, time = true; decimal d;
+            foreach (var r in raw)
+            {
+                string v = r[c].Trim(); if (v == "NULL") continue; any = true;
+                // mysql pads numbers on the left; text keeps its padding on the right
+                if (r[c].Length - r[c].TrimEnd().Length > 1 || !decimal.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) num = false;
+                if (v.IndexOfAny(new[] { '.', 'e', 'E' }) >= 0) whole = false;
+                if (!Regex.IsMatch(v, @"^\d{4}-\d\d-\d\d$")) date = false;
+                if (!Regex.IsMatch(v, @"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d")) dt = false;
+                if (!Regex.IsMatch(v, @"^-?\d+:\d\d:\d\d")) time = false;
+            }
+            Num[c] = any && num;
+            Types.Add(!any ? "null" : Num[c] ? (whole ? "int" : "decimal") : date ? "date" : dt ? "datetime" : time ? "time" : "text");
+        }
+        foreach (var r in raw) Rows.Add(r.Select(x => { var v = x.Trim(); return v == "NULL" ? null : v; }).ToArray());
+    }
+}
+
+class Grid : DataGridView
+{
+    readonly Block b; const int RowH = 24, HeadH = 38, MaxRows = 12;
+    public Grid(Block b)
+    {
+        this.b = b; DoubleBuffered = true; ReadOnly = true;
+        AllowUserToAddRows = AllowUserToDeleteRows = AllowUserToResizeRows = AllowUserToOrderColumns = false;
+        RowHeadersVisible = false; BorderStyle = BorderStyle.None; CellBorderStyle = DataGridViewCellBorderStyle.Single; EnableHeadersVisualStyles = false;
+        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing; ColumnHeadersHeight = HeadH;
+        SelectionMode = DataGridViewSelectionMode.CellSelect; RowTemplate.Height = RowH; ScrollBars = ScrollBars.Both; StandardTab = true;
+        ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableWithoutHeaderText;
+        Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "", SortMode = DataGridViewColumnSortMode.NotSortable, Frozen = true });
+        for (int i = 0; i < b.Cols.Count; i++)
+        {
+            var col = new DataGridViewTextBoxColumn { HeaderText = b.Cols[i], SortMode = DataGridViewColumnSortMode.NotSortable, Tag = b.Types[i] };
+            if (b.Num[i]) col.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            Columns.Add(col);
+        }
+        var rows = new List<DataGridViewRow>();
+        for (int i = 0; i < b.Rows.Count; i++)
+        {
+            var r = new DataGridViewRow(); r.CreateCells(this); r.Height = RowH; r.Cells[0].Value = (i + 1).ToString();
+            for (int j = 0; j < b.Cols.Count && j < b.Rows[i].Length; j++) r.Cells[j + 1].Value = b.Rows[i][j];
+            rows.Add(r);
+        }
+        Rows.AddRange(rows.ToArray());
+        Restyle();
+    }
+    public void Init()   // needs a handle: measures the columns
+    {
+        AutoResizeColumns(DataGridViewAutoSizeColumnsMode.AllCells);
+        Columns[0].MinimumWidth = Columns[0].Width = Math.Max(34, Ui.W(b.Rows.Count.ToString(), Ui.Small) + 18);
+        for (int i = 1; i < ColumnCount; i++)
+        {
+            var col = Columns[i];
+            int w = Math.Max(col.Width + 10, Math.Max(Ui.W(col.HeaderText, Ui.SemiS), Ui.W((string)col.Tag, Ui.Small)) + 24);
+            col.MinimumWidth = Math.Min(Math.Max(w, 60), 420); col.Width = col.MinimumWidth;
+        }
+    }
+    public int HeightFor(int w)
+    {
+        int sum = 0; for (int i = 0; i < ColumnCount; i++) sum += Columns[i].MinimumWidth;
+        bool vs = Rows.Count > MaxRows; int avail = w - (vs ? SystemInformation.VerticalScrollBarWidth : 0) - 1;
+        bool hs = sum > avail;
+        return HeadH + Math.Min(Rows.Count, MaxRows) * RowH + (hs ? SystemInformation.HorizontalScrollBarHeight : 0) + 1;
+    }
+    public void Restyle()
+    {
+        var c = Ui.C; BackgroundColor = c.Panel; GridColor = c.Line;
+        var s = DefaultCellStyle; s.BackColor = c.Panel; s.ForeColor = c.Text; s.Font = Ui.Sans; s.SelectionBackColor = c.Sel; s.SelectionForeColor = c.Text; s.Padding = new Padding(6, 0, 6, 0);
+        ColumnHeadersDefaultCellStyle.BackColor = c.Head;
+        if (IsHandleCreated) { Ui.Scrollbars(this); foreach (Control sb in Controls) if (sb is ScrollBar) Ui.Scrollbars(sb); }
+        Invalidate();
+    }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Restyle(); }
+    protected override void OnCellFormatting(DataGridViewCellFormattingEventArgs e)
+    {
+        base.OnCellFormatting(e); if (e.RowIndex < 0) return;
+        var c = Ui.C; e.CellStyle.BackColor = e.RowIndex % 2 == 0 ? c.Alt : c.Panel;
+        if (e.ColumnIndex > 0 && e.Value == null) { e.Value = "NULL"; e.CellStyle.ForeColor = e.CellStyle.SelectionForeColor = c.Faint; e.CellStyle.Font = Ui.Italic; e.FormattingApplied = true; }
+    }
+    protected override void OnCellPainting(DataGridViewCellPaintingEventArgs e)
+    {
+        if (e.ColumnIndex < 0 || (e.RowIndex >= 0 && e.ColumnIndex > 0)) { base.OnCellPainting(e); return; }
+        var c = Ui.C; var r = e.CellBounds; var g = e.Graphics;
+        Ui.Fill(g, c.Head, r);
+        using (var p = new Pen(c.Line)) { g.DrawLine(p, r.Right - 1, r.Top, r.Right - 1, r.Bottom - 1); g.DrawLine(p, r.Left, r.Bottom - 1, r.Right - 1, r.Bottom - 1); }
+        if (e.RowIndex == -1 && e.ColumnIndex > 0)
+        {
+            var col = Columns[e.ColumnIndex];
+            var fl = (b.Num[e.ColumnIndex - 1] ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
+            Ui.Txt(g, col.HeaderText, Ui.SemiS, new Rectangle(r.X + 8, r.Y + 4, r.Width - 17, 17), c.Text, fl);
+            Ui.Txt(g, (string)col.Tag, Ui.Small, new Rectangle(r.X + 8, r.Y + 20, r.Width - 17, 14), c.Faint, fl);
+        }
+        else if (e.RowIndex >= 0)
+            Ui.Txt(g, (e.RowIndex + 1).ToString(), Ui.Small, new Rectangle(r.X, r.Y, r.Width - 9, r.Height - 1), c.Faint, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        e.Handled = true;
+    }
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if (Rows.Count > MaxRows) { base.OnMouseWheel(e); return; }
+        var f = Parent != null ? Parent.Parent as Feed : null; if (f != null) f.Wheel(e.Delta);
+        var h = e as HandledMouseEventArgs; if (h != null) h.Handled = true;
+    }
+}
+
+class TabStrip : Canvas
+{
+    readonly string[] tabs, acts; public int Active; public event Action<int> Tab, Act;
+    Rectangle[] tr = new Rectangle[0], ar = new Rectangle[0]; int hot = -1;
+    public TabStrip(string first, bool rows) { tabs = new[] { first, "Messages" }; acts = rows ? new[] { "Copy SQL", "Copy rows", "CSV" } : new[] { "Copy SQL" }; }
+    void Calc()
+    {
+        tr = new Rectangle[tabs.Length]; int x = 4;
+        for (int i = 0; i < tabs.Length; i++) { int w = Ui.W(tabs[i], Ui.Small) + 20; tr[i] = new Rectangle(x, 0, w, Height - 1); x += w; }
+        ar = new Rectangle[acts.Length]; int rx = Width - 6;
+        for (int i = acts.Length - 1; i >= 0; i--) { int w = Ui.W(acts[i], Ui.Small) + 34; rx -= w; ar[i] = new Rectangle(rx, 3, w, Height - 7); rx -= 2; }
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Calc(); var c = Ui.C; var g = e.Graphics; g.Clear(c.Panel); Ui.HLine(g, c.Line, 0, Width, Height - 1);
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            Ui.Txt(g, tabs[i], Ui.Small, tr[i], i == Active ? c.Text : c.Mute, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (i == Active) Ui.Fill(g, c.Text, new Rectangle(tr[i].X, Height - 3, tr[i].Width, 2));
+        }
+        for (int i = 0; i < acts.Length; i++)
+        {
+            var r = ar[i]; if (i == hot) Ui.Fill(g, c.Sel, r);
+            Ui.Txt(g, i == 2 ? "\uE74E" : "\uE8C8", Ui.IconM, new Rectangle(r.X + 8, r.Y, 14, r.Height), c.Mute, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            Ui.Txt(g, acts[i], Ui.Small, new Rectangle(r.X + 26, r.Y, r.Width - 26, r.Height), i == hot ? c.Text : c.Mute, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { int h = Array.FindIndex(ar, r => r.Contains(e.Location)); if (h != hot) { hot = h; Invalidate(); } base.OnMouseMove(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = -1; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        int t = Array.FindIndex(tr, r => r.Contains(e.Location)); if (t >= 0 && t != Active) { Active = t; Invalidate(); if (Tab != null) Tab(t); return; }
+        int a = Array.FindIndex(ar, r => r.Contains(e.Location)); if (a >= 0 && Act != null) Act(a);
+    }
+}
+
+interface IItem { int Arrange(int w); }
+
+class Feed : Panel
+{
+    const int Pad = 14, Gap = 12; bool arranging;
+    public Feed()
+    {   // vertical scrolling only
+        DoubleBuffered = true; AutoScroll = false;
+        HorizontalScroll.Maximum = 0; HorizontalScroll.Enabled = false; HorizontalScroll.Visible = false; AutoScroll = true;
+    }
+    protected override Point ScrollToControl(Control c) { return DisplayRectangle.Location; }   // clicking a grid must not jump
+    public void Add(Control c) { Controls.Add(c); Arrange(true, true); }
+    public void Arrange(bool follow, bool force = false)
+    {
+        if (arranging) return; arranging = true; int w;
+        try
+        {
+            bool atEnd = -AutoScrollPosition.Y + ClientSize.Height >= DisplayRectangle.Height - 60;
+            SuspendLayout();
+            w = Width - 2 * Pad - SystemInformation.VerticalScrollBarWidth; int y = Pad;
+            foreach (Control c in Controls)
+            {
+                var it = c as IItem; if (it == null) continue;
+                int h = it.Arrange(w); c.SetBounds(Pad + AutoScrollPosition.X, y + AutoScrollPosition.Y, w, h); y += h + Gap;
+            }
+            AutoScrollMinSize = new Size(0, y - Gap + Pad);
+            ResumeLayout(true);
+            if (force || (follow && atEnd)) AutoScrollPosition = new Point(0, AutoScrollMinSize.Height);
+        }
+        finally { arranging = false; }
+    }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Arrange(false); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Ui.Scrollbars(this); }
+    public void Wheel(int delta) { AutoScrollPosition = new Point(0, Math.Max(0, -AutoScrollPosition.Y - delta)); }
+}
+
+class Note : Canvas, IItem
+{
+    readonly int kind;
+    public Note(string text, int kind) { Text = text; this.kind = kind; }
+    public int Arrange(int w) { return Ui.WrapH(Text, Ui.Sans, w - 4) + 4; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var c = Ui.C; e.Graphics.Clear(c.Bg);
+        TextRenderer.DrawText(e.Graphics, Text, Ui.Sans, new Rectangle(2, 2, Width - 4, Height), kind == 3 ? c.Err : kind == 2 ? c.Warn : c.Mute, Ui.Wrap);
+    }
+}
+
+// one question: the question, its SQL, the result grid and notes
+class Entry : Panel, IItem
+{
+    readonly string tag, question; readonly bool design;
+    readonly SqlView editor = new SqlView(); TabStrip tabs; SqlView messages;
+    readonly List<Control> results = new List<Control>(); List<Block> tables = new List<Block>();
+    readonly List<KeyValuePair<string, int>> foot = new List<KeyValuePair<string, int>>(); readonly List<int> footH = new List<int>(), seps = new List<int>();
+    readonly StringBuilder streamed = new StringBuilder(); bool pending, busy = true;
+    string text, status = "", sql = ""; int headH, footY; Rectangle textRect;
+    public Entry(string tag, string question, bool design)
+    {
+        this.tag = tag; this.design = design;
+        var q = question.Replace("\r", "").Trim(); var ql = q.Split('\n');
+        q = ql.Length > 6 ? string.Join("\n", ql.Take(6)) + "\n..." : q;
+        this.question = q.Length > 900 ? q.Substring(0, 900) + "..." : q;
+        DoubleBuffered = true; ResizeRedraw = true; editor.Busy = true; Controls.Add(editor);
+    }
+    public int Arrange(int w)
+    {
+        int inner = w - 2; seps.Clear(); footH.Clear();
+        headH = Ui.WrapH(question, Ui.Sans, w - 60) + 16;
+        int y = 1 + headH; seps.Add(y); y++;
+        bool showEd = text == null && (busy || editor.Code != ""); editor.Visible = showEd;
+        if (text != null) { int th = Ui.WrapH(text, Ui.Sans, w - 24); textRect = new Rectangle(12, y + 8, w - 24, th); y += th + 16; }
+        else if (showEd)
+        {
+            int eh = editor.HeightFor(inner); editor.SetBounds(1, y, inner, eh); y += eh;
+            if (tabs != null)
+            {
+                seps.Add(y); y++;
+                tabs.SetBounds(1, y, inner, 30); y += 30;
+                foreach (var r in results) r.Visible = tabs.Active == 0;
+                messages.Visible = tabs.Active == 1;
+                foreach (var r in tabs.Active == 0 ? results : new List<Control> { messages })
+                {
+                    int h = r is Grid ? ((Grid)r).HeightFor(inner) : ((SqlView)r).HeightFor(inner);
+                    r.SetBounds(1, y, inner, h); y += h;
+                }
+            }
+        }
+        if (busy || foot.Count > 0)
+        {
+            seps.Add(y); y++; footY = y; y += 6;
+            if (busy) { footH.Add(18); y += 18; }
+            else foreach (var f in foot) { int h = Ui.WrapH(f.Key, Ui.Small, w - 40) + 3; footH.Add(h); y += h; }
+            y += 4;
+        }
+        return y + 1;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var c = Ui.C; var g = e.Graphics; g.Clear(c.Panel);
+        using (var p = new Pen(c.Line)) { g.DrawRectangle(p, 0, 0, Width - 1, Height - 1); foreach (var s in seps) g.DrawLine(p, 1, s, Width - 2, s); }
+        Ui.Txt(g, tag, Ui.MonoS, new Rectangle(12, 10, 34, 16), c.Faint, TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, question, Ui.Sans, new Rectangle(48, 8, Width - 60, headH), c.Text, Ui.Wrap);
+        if (text != null) TextRenderer.DrawText(g, text, Ui.Sans, textRect, c.Text, Ui.Wrap);
+        if (footH.Count == 0) return;
+        int y = footY + 6;
+        if (busy) { Ui.Txt(g, status, Ui.Small, new Rectangle(12, y, Width - 24, 18), c.Mute, Ui.Mid); return; }
+        for (int i = 0; i < foot.Count && i < footH.Count; i++)
+        {
+            int k = foot[i].Value; var col = k == 3 ? c.Err : k == 2 ? c.Warn : c.Mute;
+            if (k == 1) Ui.Fill(g, c.Mute, new Rectangle(12, y + 5, 7, 7));
+            TextRenderer.DrawText(g, foot[i].Key, Ui.Small, new Rectangle(k == 1 ? 26 : 12, y, Width - 40, footH[i]), col, Ui.Wrap);
+            y += footH[i];
+        }
+    }
+    void Relayout() { var f = Parent as Feed; if (f != null) f.Arrange(true); Invalidate(); }
+    void Later(Action a) { try { if (IsHandleCreated) BeginInvoke(a); } catch (InvalidOperationException) { } }
+    public void Stream(string s)
+    {
+        lock (streamed)
+        {
+            if (s.Contains("-- correcting:")) streamed.Length = 0; else streamed.Append(s);
+            if (pending) return; pending = true;
+        }
+        Later(() => { string t; lock (streamed) { t = streamed.ToString(); pending = false; } if (!busy) return; editor.Code = t.TrimStart('\n', ' '); Relayout(); });
+    }
+    public void SetStatus(string s) { Later(() => { status = s; Invalidate(); }); }
+    public void Stop(string why, int kind)
+    {
+        busy = false; editor.Busy = false; foot.Clear(); foot.Add(new KeyValuePair<string, int>(why, kind)); Relayout();
+    }
+    static SqlView Mono(string s, int ink) { return new SqlView { Gutter = false, Plain = true, Flat = true, Ink = ink, Code = s }; }
+    public void Finish(Answer a)
+    {
+        busy = false; editor.Busy = false; foot.Clear();
+        if (a.IsText) { text = a.Text; Relayout(); return; }
+        sql = a.Sql; editor.Code = a.Sql;
+        var blocks = Block.Parse(a.Ok || design ? MainForm.OutLines(a.Output) : new List<string>());
+        tables = blocks.Where(b => b.Cols != null).ToList();
+        var said = blocks.Where(b => b.Cols == null).SelectMany(b => b.Lines).ToList();
+        if (design) { tables.Clear(); results.Add(Mono(a.Output.Trim() == "" ? "No tables were created." : a.Output.TrimEnd(), 0)); }
+        else if (!a.Ok) results.Add(Mono(a.Error == "" ? "No result." : a.Error, 3));
+        else if (tables.Count == 0) results.Add(Mono(said.Count > 0 ? string.Join("\n", said) : "Done.", 0));
+        else foreach (var t in tables.Take(5)) results.Add(new Grid(t));
+        var m = new List<string>();
+        if (!design) m.AddRange(said);
+        if (!a.Ok && a.Error != "") m.Add("Error: " + a.Error);
+        foreach (var n in a.Notes) m.Add("Check: " + n);
+        m.Add((design ? "Designed" : "Answered") + " in " + a.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s.");
+        messages = Mono(string.Join("\n", m), 0); messages.Visible = false;
+        tabs = new TabStrip(design ? "Relationships" : "Result", tables.Count > 0);
+        tabs.Tab += i => Relayout(); tabs.Act += Act;
+        Controls.Add(tabs); Controls.Add(messages);
+        foreach (var r in results) { Controls.Add(r); var gr = r as Grid; if (gr != null) gr.Init(); }
+        if (design) foot.Add(new KeyValuePair<string, int>(a.Ok ? "All tables were created on MariaDB without errors   " + a.Seconds.ToString("0") + " s" : "Problem in this design: " + a.Error, a.Ok ? 1 : 3));
+        else if (a.Ok)
+        {
+            var parts = new List<string> { "Ran on MariaDB" }; int rows = tables.Sum(t => t.Rows.Count);
+            if (tables.Count > 0) parts.Add(rows + (rows == 1 ? " row" : " rows") + (tables.Any(t => t.Rows.Count >= 300) ? " (first 300)" : ""));
+            parts.Add(a.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s");
+            foot.Add(new KeyValuePair<string, int>(string.Join("    ", parts), 1));
+        }
+        else foot.Add(new KeyValuePair<string, int>("Could not get this one to run: " + a.Error, 3));
+        foreach (var n in a.Notes) foot.Add(new KeyValuePair<string, int>("Check this " + (design ? "design" : "answer") + ": " + n + ".", 2));
+        Relayout();
+    }
+    public void Restyle() { foreach (var g in results.OfType<Grid>()) g.Restyle(); Invalidate(true); }
+    void Act(int i)
+    {
+        try
+        {
+            if (i == 0) { if (sql != "") { Clipboard.SetText(sql); Ui.Say("SQL copied."); } }
+            else if (i == 1) { Clipboard.SetText(Table("\t", v => v ?? "NULL")); Ui.Say("Rows copied with their headers. Paste them into Excel or Word."); }
+            else using (var d = new SaveFileDialog { Filter = "CSV file|*.csv", FileName = "result.csv" })
+                    if (d.ShowDialog(FindForm()) == DialogResult.OK) { File.WriteAllText(d.FileName, Table(",", Csv), new UTF8Encoding(true)); Ui.Say("Saved " + Path.GetFileName(d.FileName) + "."); }
+        }
+        catch (Exception x) { Ui.Say("Could not do that: " + x.Message); }
+    }
+    string Table(string sep, Func<string, string> cell)
+    {
+        var sb = new StringBuilder();
+        foreach (var t in tables)
+        {
+            if (sb.Length > 0) sb.Append("\r\n");
+            sb.Append(string.Join(sep, t.Cols.Select(cell))).Append("\r\n");
+            foreach (var r in t.Rows) sb.Append(string.Join(sep, r.Select(cell))).Append("\r\n");
+        }
+        return sb.ToString();
+    }
+    static string Csv(string v) { if (v == null) return ""; return v.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0 ? "\"" + v.Replace("\"", "\"\"") + "\"" : v; }
+}
+
+class Schema : TreeView
+{
+    public Schema()
+    {
+        DoubleBuffered = true; DrawMode = TreeViewDrawMode.OwnerDrawAll; ShowLines = ShowPlusMinus = ShowRootLines = false;
+        FullRowSelect = true; HotTracking = false; ItemHeight = 22; BorderStyle = BorderStyle.None; Indent = 4;
+    }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Ui.Scrollbars(this); }
+    protected override void WndProc(ref Message m) { if (m.Msg == 0x203) m.Msg = 0x201; base.WndProc(ref m); }   // double click = click
+    protected override void OnNodeMouseClick(TreeNodeMouseClickEventArgs e) { base.OnNodeMouseClick(e); if (e.Node.Level == 0 && e.Button == MouseButtons.Left) e.Node.Toggle(); }
+    protected override void OnDrawNode(DrawTreeNodeEventArgs e)
+    {
+        if (e.Bounds.Height == 0 || e.Bounds.Y < -50) return;
+        var c = Ui.C; var g = e.Graphics; var r = new Rectangle(0, e.Bounds.Y, ClientSize.Width, e.Bounds.Height);
+        var t = e.Node.Tag as Table;
+        Ui.Fill(g, (t != null && e.Node.IsExpanded) || (e.State & TreeNodeStates.Selected) != 0 ? c.Sel : c.Panel, r);
+        if (t != null)
+        {
+            string count = t.IsView ? "view" : t.Rows.ToString(); int nw = Ui.W(count, Ui.Small);
+            Ui.Txt(g, e.Node.IsExpanded ? "\uE70D" : "\uE76C", Ui.IconS, new Rectangle(10, r.Y, 12, r.Height), c.Faint, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+            Ui.Txt(g, t.Name, Ui.Sans, new Rectangle(26, r.Y, r.Width - 44 - nw, r.Height), c.Text, Ui.Mid);
+            Ui.Txt(g, count, Ui.Small, new Rectangle(r.Width - nw - 10, r.Y, nw + 2, r.Height), c.Faint, Ui.Mid);
+            return;
+        }
+        var col = e.Node.Tag as Column; if (col == null) return;
+        string mark = col.Pk ? "PK" : col.Ref != null ? "FK" : "", type = col.Type.ToLowerInvariant();
+        string name = col.Name + (col.Ref != null ? " \u2192 " + col.Ref.Split('.')[0] : "");
+        int tw = Math.Min(Ui.W(type, Ui.MonoS), 86);
+        Ui.Txt(g, mark, Ui.Small, new Rectangle(28, r.Y, 22, r.Height), c.Faint, Ui.Mid);
+        Ui.Txt(g, name, Ui.MonoM, new Rectangle(50, r.Y, r.Width - 66 - tw, r.Height), c.Mute, Ui.Mid);
+        Ui.Txt(g, type, Ui.MonoS, new Rectangle(r.Width - tw - 10, r.Y, tw + 2, r.Height), c.Faint, Ui.Mid);
+    }
+}
+
 class MainForm : Form
 {
     readonly Assistant ai = new Assistant();
-    readonly RichTextBox outBox = new RichTextBox(); readonly TextBox ask = new TextBox(); readonly TreeView tree = new TreeView();
-    readonly Button open = new Button(), send = new Button(), reset = new Button(), save = new Button(), copy = new Button(), design = new Button();
-    readonly CheckBox keep = new CheckBox(); readonly Label status = new Label();
-    bool ready, busy; string dbFile; string lastSql = "";
+    readonly Feed feed = new Feed(); readonly Schema tree = new Schema(); readonly TextBox ask = new TextBox(); readonly Canvas placeholder = new Canvas();
+    readonly FlatBtn open = new FlatBtn("Open .sql", "\uE8E5", Look.Normal), design = new FlatBtn("Design from scenario", "\uE70F", Look.Normal),
+        reset = new FlatBtn("Reset", "\uE72C", Look.Normal), save = new FlatBtn("Save answers", "\uE74E", Look.Normal),
+        keep = new FlatBtn("Keep changes: off", null, Look.Quiet), guideBtn = new FlatBtn("Guide", "\uE897", Look.Quiet),
+        theme = new FlatBtn("Light", "\uE706", Look.Quiet), send = new FlatBtn("Ask", "\uE724", Look.Invert);
+    readonly Panel top = new Panel(), side = new Panel(), guide = new Panel(), askBar = new Panel(), gap = new Panel(), box = new Panel(), boxIn = new Panel();
+    readonly Canvas status = new Canvas(), sideHead = new Canvas(), guideBody = new Canvas(), hint = new Canvas(); readonly Wordmark mark = new Wordmark();
+    readonly List<int> topSeps = new List<int>();
+    bool ready, busy; string dbFile, statusText = "", dbText = ""; int qNo;
     readonly StringBuilder sqlLog = new StringBuilder("-- Made with " + Brand.Line + "\r\n\r\n");
-    static readonly Color Ink = Color.FromArgb(28, 33, 40), Accent = Color.FromArgb(0, 98, 155);
+    static readonly string Settings = Paths.At("settings.txt");
+    static readonly string[][] Steps = {
+        new[] { "Open a database", "Click Open .sql and pick a script, or drag it onto this window. It loads into a private sandbox; your file is never changed." },
+        new[] { "Ask in plain English", "Type one question, or paste a numbered list from a lab sheet. Ctrl+Enter sends. Press Stop to cancel." },
+        new[] { "Check the result", "Every answer is run before you see it. Read the grid, then use Copy SQL, Copy rows or CSV. Notes under a result point at anything to double-check." },
+        new[] { "Design from a scenario", "No .sql file? Paste the scenario text and press Design from scenario. You get CREATE TABLE statements with keys, and the new tables become the open database." },
+        new[] { "Save and reset", "Save answers writes every question and its SQL to one .sql file. Reset reloads the original data. Keep changes lets INSERT, UPDATE and DELETE carry over to the next question." } };
+
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    int Margin0() { try { return ask.IsHandleCreated ? (int)((long)SendMessage(ask.Handle, 0xD4, IntPtr.Zero, IntPtr.Zero) & 0xFFFF) : 1; } catch { return 1; } }   // EM_GETMARGINS
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
 
     public MainForm(string file)
     {
-        Text = "TEXTtoSQL by THENABILMAN (offline)"; Width = 1080; Height = 700; MinimumSize = new Size(720, 480);
-        StartPosition = FormStartPosition.CenterScreen; Font = new Font("Segoe UI", 10f); BackColor = Color.White; ForeColor = Ink;
-        AllowDrop = true;
+        Text = Brand.Line + " (offline)";
+        var wa = Screen.PrimaryScreen.WorkingArea; Size = new Size(Math.Min(1180, wa.Width - 40), Math.Min(760, wa.Height - 40)); MinimumSize = new Size(900, 540);
+        StartPosition = FormStartPosition.CenterScreen; Font = Ui.Sans; AllowDrop = true; KeyPreview = true;
+        try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+        try { if (File.Exists(Settings) && File.ReadAllText(Settings).Contains("theme=light")) Ui.C = Theme.Make(false); } catch { }
         DragEnter += (s, e) => { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += (s, e) => { var f = (string[])e.Data.GetData(DataFormats.FileDrop); if (f.Length > 0) LoadDb(f[0]); };
 
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(6, 6, 6, 4), BackColor = Color.FromArgb(243, 245, 248), WrapContents = true, AutoSize = true };
-        Btn(open, "Open database (.sql)", 180, true); Btn(design, "Design from scenario", 170, true); Btn(reset, "Reset database", 130, false); Btn(copy, "Copy last SQL", 120, false); Btn(save, "Save all answers", 135, false);
-        keep.Text = "Keep changes between questions"; keep.AutoSize = true; keep.Margin = new Padding(12, 8, 0, 0);
-        keep.CheckedChanged += (s, e) => ai.KeepChanges = keep.Checked;
-        top.Controls.AddRange(new Control[] { open, design, reset, copy, save, keep });
+        top.Dock = DockStyle.Top; top.Height = 46; Ui.Buffer(top);
+        top.Controls.AddRange(new Control[] { mark, open, design, reset, save, keep, guideBtn, theme });
+        top.Resize += (s, e) => LayoutTop();
+        top.Paint += (s, e) => { var c = Ui.C; Ui.HLine(e.Graphics, c.Line, 0, top.Width, top.Height - 1); foreach (var x in topSeps) Ui.VLine(e.Graphics, c.Line, x, 13, 32); };
 
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 136, Padding = new Padding(8) };
-        ask.Multiline = true; ask.Dock = DockStyle.Fill; ask.ScrollBars = ScrollBars.Vertical; ask.AcceptsReturn = true; ask.MaxLength = 100000;
-        Btn(send, "Ask", 110, true); send.Dock = DockStyle.Right;
-        status.Dock = DockStyle.Bottom; status.Height = 24; status.TextAlign = ContentAlignment.MiddleLeft; status.ForeColor = Color.FromArgb(80, 88, 99);
-        bottom.Controls.Add(ask); bottom.Controls.Add(send); bottom.Controls.Add(status);
+        side.Dock = DockStyle.Left; side.Width = 220; side.Padding = new Padding(0, 0, 1, 0);
+        sideHead.Dock = DockStyle.Top; sideHead.Height = 30;
+        sideHead.Painter = (g, cv) => { var c = Ui.C; g.Clear(c.Panel); Ui.Txt(g, "SCHEMA", Ui.Small, new Rectangle(12, 0, 100, 29), c.Mute, Ui.Mid); Ui.Txt(g, "rows", Ui.Small, new Rectangle(cv.Width - 60, 0, 50, 29), c.Mute, Ui.Mid | TextFormatFlags.Right); Ui.HLine(g, c.Line, 0, cv.Width, 29); };
+        tree.Dock = DockStyle.Fill; side.Controls.Add(tree); side.Controls.Add(sideHead);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
-        tree.Dock = DockStyle.Fill; tree.BorderStyle = BorderStyle.None; tree.Font = new Font("Segoe UI", 9f); split.Panel1.Controls.Add(tree);
-        outBox.Dock = DockStyle.Fill; outBox.ReadOnly = true; outBox.BorderStyle = BorderStyle.None; outBox.BackColor = Color.White; outBox.WordWrap = false; outBox.ScrollBars = RichTextBoxScrollBars.Both; outBox.DetectUrls = false; outBox.HideSelection = false;
-        split.Panel2.Padding = new Padding(8, 4, 0, 0); split.Panel2.Controls.Add(outBox);
-        Controls.Add(split); Controls.Add(bottom); Controls.Add(top);
-        Load += (s, e) => { split.SplitterDistance = 230; };
+        guide.Dock = DockStyle.Right; guide.Width = 300; guide.Padding = new Padding(1, 0, 0, 0); guide.Visible = false; guide.AutoScroll = true;
+        guideBody.Dock = DockStyle.Top; guideBody.Painter = (g, cv) => PaintGuide(g, cv); guideBody.Height = 900;
+        guide.Resize += (s, e) => guideBody.Height = PaintGuide(null, guideBody);
+        guideBody.MouseClick += (s, e) => { if (e.X > guideBody.Width - 40 && e.Y < 32) ToggleGuide(); };
+        guide.Controls.Add(guideBody);
 
-        open.Click += (s, e) => { using (var d = new OpenFileDialog { Filter = "SQL files|*.sql;*.txt|All files|*.*" }) if (d.ShowDialog(this) == DialogResult.OK) LoadDb(d.FileName); };
+        askBar.Dock = DockStyle.Bottom; askBar.Padding = new Padding(14, 12, 14, 12);
+        send.Dock = DockStyle.Right; send.Width = 96; gap.Dock = DockStyle.Right; gap.Width = 8;
+        box.Dock = DockStyle.Fill; box.Padding = new Padding(1); boxIn.Dock = DockStyle.Fill; boxIn.Padding = new Padding(10, 8, 10, 2);
+        hint.Dock = DockStyle.Bottom; hint.Height = 16;
+        hint.Painter = (g, cv) => { g.Clear(Ui.C.Bg); Ui.Txt(g, "Ctrl+Enter to send", Ui.Small, new Rectangle(Margin0(), 0, cv.Width, cv.Height), Ui.C.Faint, TextFormatFlags.NoPadding); };
+        ask.Dock = DockStyle.Fill; ask.BorderStyle = BorderStyle.None; ask.Multiline = true; ask.AcceptsReturn = true; ask.MaxLength = 100000; ask.Font = Ui.Sans;
+        placeholder.Painter = (g, cv) => { g.Clear(Ui.C.Bg); Ui.Txt(g, "Ask a question, paste a numbered list, or paste a scenario", Ui.Sans, new Rectangle(Margin0(), 0, cv.Width, cv.Height), Ui.C.Faint, TextFormatFlags.NoPadding); };
+        placeholder.Bounds = new Rectangle(0, 0, 600, ask.Font.Height + 2); placeholder.Cursor = Cursors.IBeam;
+        placeholder.Click += (s, e) => ask.Focus(); ask.Controls.Add(placeholder);
+        boxIn.Controls.Add(ask); boxIn.Controls.Add(hint); box.Controls.Add(boxIn);
+        askBar.Controls.Add(box); askBar.Controls.Add(gap); askBar.Controls.Add(send);
+
+        status.Dock = DockStyle.Bottom; status.Height = 24; status.Painter = PaintStatus;
+        feed.Dock = DockStyle.Fill;
+        Controls.Add(feed); Controls.Add(guide); Controls.Add(side); Controls.Add(askBar); Controls.Add(status); Controls.Add(top);
+
+        open.Click += (s, e) => OpenDialog();
         send.Click += (s, e) => { if (busy) { ai.Llm.Cancel = true; SetStatus("Stopping..."); } else Go(); };
         design.Click += (s, e) => GoDesign();
-        reset.Click += (s, e) => { if (dbFile == null) { SetStatus("There is no database to reset yet."); return; } Bg("Resetting the database...", () => { ai.ResetDb(); UI(FillTree); }); };
-        copy.Click += (s, e) => { if (lastSql != "") { try { Clipboard.SetText(lastSql); SetStatus("SQL copied."); } catch { } } };
-        save.Click += (s, e) => { using (var d = new SaveFileDialog { Filter = "SQL file|*.sql", FileName = "answers.sql" }) if (d.ShowDialog(this) == DialogResult.OK) { File.WriteAllText(d.FileName, sqlLog.ToString(), new UTF8Encoding(true)); SetStatus("Saved."); } };
+        reset.Click += (s, e) =>
+        {
+            if (dbFile == null) { SetStatus("There is no database to reset yet."); return; }
+            Bg("Resetting the database...", () => { ai.ResetDb(); UI(FillTree); Note("The database was reset to its original data.", 0); });
+        };
+        save.Click += (s, e) => { using (var d = new SaveFileDialog { Filter = "SQL file|*.sql", FileName = "answers.sql" }) if (d.ShowDialog(this) == DialogResult.OK) { File.WriteAllText(d.FileName, sqlLog.ToString(), new UTF8Encoding(true)); SetStatus("Saved " + Path.GetFileName(d.FileName) + "."); } };
+        keep.Click += (s, e) => { ai.KeepChanges = !ai.KeepChanges; keep.On = ai.KeepChanges; keep.Text = "Keep changes: " + (ai.KeepChanges ? "on" : "off"); LayoutTop(); };
+        guideBtn.Click += (s, e) => ToggleGuide();
+        theme.Click += (s, e) => SetTheme(!Ui.C.Dark);
         ask.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && e.Control) { e.SuppressKeyPress = true; if (!busy) Go(); } };
+        ask.TextChanged += (s, e) => Grow();
+        ask.GotFocus += (s, e) => box.BackColor = Ui.C.Mute; ask.LostFocus += (s, e) => box.BackColor = Ui.C.BtnB;
+        KeyDown += (s, e) => { if (e.KeyCode == Keys.F1) { ToggleGuide(); e.Handled = true; } else if (e.Control && e.KeyCode == Keys.O && !busy) { OpenDialog(); e.Handled = true; } };
         FormClosing += (s, e) => { ai.Llm.Cancel = true; Hide(); ai.Stop(); };
+        Ui.Say = SetStatus;
 
-        Write(Brand.Line + "\n", Accent, false);
-        Write("Starting. Open a database file, then type or paste questions (one, or a numbered list) and press Ask or Ctrl+Enter.\nNo database file? Paste a scenario and press Design from scenario.\n", Color.Gray, false);
+        Grow(); ApplyTheme();
+        feed.Add(new Note("Open a .sql file (or drag one onto this window), then ask questions in plain English: one at a time, or a numbered list. " +
+            "No .sql file? Paste a scenario and press Design from scenario. Press Guide (F1) for help.", 0));
+        Shown += (s, e) => { Ui.Scrollbars(ask); ask.Focus(); };
         Shown += (s, e) => Bg("Starting the database and the model (slow pendrives need a minute)...", () =>
         {
             Exception err = null;
@@ -839,22 +1483,93 @@ class MainForm : Form
             if (file != null) { Thread.Sleep(50); BeginInvoke((Action)(() => LoadDb(file))); }
         });
     }
-    void Btn(Button b, string t, int w, bool primary)
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); TitleBar(); }
+    void TitleBar()
     {
-        b.Text = t; b.Width = w; b.Height = 32; b.FlatStyle = FlatStyle.Flat;
-        b.FlatAppearance.BorderColor = primary ? Accent : Color.Silver; b.BackColor = primary ? Accent : Color.White; b.ForeColor = primary ? Color.White : Ink;
-    }
-    void UI(Action a) { try { if (InvokeRequired) BeginInvoke(a); else a(); } catch (InvalidOperationException) { } }
-    void SetStatus(string s) { UI(() => status.Text = s); }
-    void Write(string s, Color c, bool mono)
-    {
-        UI(() =>
+        if (!IsHandleCreated) return; var c = Ui.C;
+        try
         {
-            outBox.SelectionStart = outBox.TextLength; outBox.SelectionColor = c;
-            outBox.SelectionFont = mono ? new Font("Consolas", 10f) : new Font("Segoe UI", 10f);
-            outBox.AppendText(s); outBox.ScrollToCaret();
-        });
+            int dark = c.Dark ? 1 : 0, cap = c.Panel.R | c.Panel.G << 8 | c.Panel.B << 16, txt = c.Text.R | c.Text.G << 8 | c.Text.B << 16;
+            DwmSetWindowAttribute(Handle, 20, ref dark, 4); DwmSetWindowAttribute(Handle, 35, ref cap, 4); DwmSetWindowAttribute(Handle, 36, ref txt, 4);
+        }
+        catch { }
     }
+    void SetTheme(bool dark)
+    {
+        Ui.C = Theme.Make(dark);
+        try { File.WriteAllText(Settings, "theme=" + (dark ? "dark" : "light") + "\r\n"); } catch { }
+        ApplyTheme();
+    }
+    void ApplyTheme()
+    {
+        var c = Ui.C;
+        BackColor = c.Bg; ForeColor = c.Text; top.BackColor = askBar.BackColor = gap.BackColor = c.Panel; side.BackColor = guide.BackColor = c.Line;
+        box.BackColor = ask.Focused ? c.Mute : c.BtnB; boxIn.BackColor = ask.BackColor = c.Bg; ask.ForeColor = c.Text;
+        feed.BackColor = c.Bg; tree.BackColor = c.Panel; tree.ForeColor = c.Text;
+        theme.Text = c.Dark ? "Light" : "Dark"; theme.Glyph = c.Dark ? "\uE706" : "\uE708"; LayoutTop();
+        foreach (var en in feed.Controls.OfType<Entry>()) en.Restyle();
+        Ui.Scrollbars(feed); Ui.Scrollbars(tree); Ui.Scrollbars(ask); Ui.Scrollbars(guide);
+        TitleBar(); Invalidate(true);
+    }
+    void LayoutTop()
+    {
+        topSeps.Clear(); int h = top.Height - 1, x = 12, rx = top.Width - 10;
+        foreach (var c in new Control[] { theme, guideBtn, keep })
+        {
+            rx -= c.Width; c.Location = new Point(rx, (h - c.Height) / 2); rx -= 4;
+            if (c == guideBtn) { rx -= 6; topSeps.Add(rx); rx -= 7; }
+        }
+        var left = new Control[] { open, design, reset, save }; int need = left.Sum(c => c.Width + 6) + 12;
+        bool fits = x + mark.Width + 32 + need < rx; mark.Visible = fits;
+        if (fits) { mark.Location = new Point(x, (h - mark.Height) / 2); x += mark.Width + 16; topSeps.Add(x); x += 16; }
+        foreach (var c in left) { c.Location = new Point(x, (h - c.Height) / 2); x += c.Width + 6; if (c == reset) { x += 4; topSeps.Add(x); x += 7; } }
+        top.Invalidate();
+    }
+    void Grow()
+    {
+        int lines = Math.Max(1, ask.GetLineFromCharIndex(ask.TextLength) + 1), show = Math.Min(lines, 8);
+        var sb = lines > 8 ? ScrollBars.Vertical : ScrollBars.None; if (ask.ScrollBars != sb) ask.ScrollBars = sb;
+        askBar.Height = 24 + 2 + 10 + 16 + show * ask.Font.Height + 4; placeholder.Visible = ask.TextLength == 0;
+    }
+    void ToggleGuide() { guide.Visible = !guide.Visible; guideBtn.On = guide.Visible; guideBtn.Invalidate(); }
+    int PaintGuide(Graphics g, Canvas cv)   // g == null: only measure
+    {
+        var c = Ui.C; int w = cv.Width;
+        if (g == null)
+        {
+            int h = 33;
+            foreach (var st in Steps) h += 31 + Ui.WrapH(st[1], Ui.Sans, w - 52) + 13;
+            return h + 24 + Ui.WrapH(GuideTip, Ui.Sans, w - 52) + 16;
+        }
+        g.Clear(c.Panel);
+        Ui.Txt(g, "User guide", Ui.Semi, new Rectangle(14, 0, w - 60, 32), c.Text, Ui.Mid);
+        Ui.Txt(g, "\uE8BB", Ui.IconS, new Rectangle(w - 30, 0, 16, 32), c.Mute, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding);
+        Ui.HLine(g, c.Line, 0, w, 32); int y = 33;
+        for (int i = 0; i < Steps.Length; i++)
+        {
+            int bh = Ui.WrapH(Steps[i][1], Ui.Sans, w - 52);
+            Ui.Txt(g, (i + 1).ToString(), Ui.MonoS, new Rectangle(14, y + 13, 16, 16), c.Faint, TextFormatFlags.NoPadding);
+            Ui.Txt(g, Steps[i][0], Ui.Semi, new Rectangle(36, y + 10, w - 50, 20), c.Text, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, Steps[i][1], Ui.Sans, new Rectangle(36, y + 31, w - 52, bh), c.Mute, Ui.Wrap);
+            y += 31 + bh + 12; Ui.HLine(g, c.Line, 0, w, y); y++;
+        }
+        TextRenderer.DrawText(g, GuideTip, Ui.Sans, new Rectangle(36, y + 12, w - 52, Ui.WrapH(GuideTip, Ui.Sans, w - 52)), c.Mute, Ui.Wrap);
+        return 0;
+    }
+    const string GuideTip = "Answers are drafts from a small offline model. Check them before you submit.\r\n\r\nShortcuts: Ctrl+Enter ask, Ctrl+O open, F1 this guide.";
+    void PaintStatus(Graphics g, Canvas cv)
+    {
+        var c = Ui.C; g.Clear(c.Panel); Ui.HLine(g, c.Line, 0, cv.Width, 0);
+        string right = (dbText != "" ? dbText + "        " : "") + Brand.Name + " " + Brand.Version + " by " + Brand.Author; int rw = Ui.W(right, Ui.Small);
+        Ui.Txt(g, statusText, Ui.Small, new Rectangle(10, 1, cv.Width - rw - 40, 23), c.Mute, Ui.Mid);
+        Ui.Txt(g, right, Ui.Small, new Rectangle(cv.Width - rw - 12, 1, rw + 2, 23), c.Mute, Ui.Mid);
+    }
+    void OpenDialog() { using (var d = new OpenFileDialog { Filter = "SQL files|*.sql;*.txt|All files|*.*" }) if (d.ShowDialog(this) == DialogResult.OK) LoadDb(d.FileName); }
+    void UI(Action a) { try { if (InvokeRequired) BeginInvoke(a); else a(); } catch (InvalidOperationException) { } }
+    T Sync<T>(Func<T> f) { return InvokeRequired ? (T)Invoke(f) : f(); }
+    void SetStatus(string s) { UI(() => { statusText = s; status.Invalidate(); }); }
+    void Note(string s, int kind) { UI(() => feed.Add(new Note(s, kind))); }
+    Entry AddEntry(string tag, string q, bool isDesign) { var en = new Entry(tag, q, isDesign); feed.Add(en); return en; }
     void Bg(string what, Action work)
     {
         if (busy) return; busy = true; SetStatus(what); Toggle();
@@ -863,12 +1578,17 @@ class MainForm : Form
             string end = "Ready.";
             try { work(); }
             catch (OperationCanceledException) { end = "Stopped."; }
-            catch (Exception x) { end = "Problem: " + x.Message.Split('\n')[0]; Write("\n" + x.Message + "\n", Color.Firebrick, false); }
-            busy = false; UI(() => { Toggle(); if (ready && dbFile == null && end == "Ready.") end = "Ready. Open a .sql database file, or paste a scenario and press Design from scenario."; status.Text = end; });
+            catch (Exception x) { end = "Problem: " + x.Message.Split('\n')[0]; Note(x.Message.Trim(), 3); }
+            busy = false;
+            UI(() => { Toggle(); if (ready && dbFile == null && end == "Ready.") end = "Ready. Open a .sql database file, or paste a scenario and press Design from scenario."; statusText = end; status.Invalidate(); });
         });
         t.IsBackground = true; t.Start();
     }
-    void Toggle() { open.Enabled = design.Enabled = reset.Enabled = keep.Enabled = !busy; send.Text = busy && ready ? "Stop" : "Ask"; send.Enabled = ready; }
+    void Toggle()
+    {
+        open.Enabled = design.Enabled = reset.Enabled = keep.Enabled = !busy;
+        bool stop = busy && ready; send.Text = stop ? "Stop" : "Ask"; send.Glyph = stop ? "\uE71A" : "\uE724"; send.Enabled = ready; send.Invalidate();
+    }
 
     void LoadDb(string f)
     {
@@ -876,18 +1596,26 @@ class MainForm : Form
         Bg("Loading the database...", () =>
         {
             ai.Open(f); dbFile = f;
-            UI(FillTree);
-            Write("\nLoaded " + Path.GetFileName(f) + ": database " + ai.Db.Db + ", " + ai.Db.Tables.Count + " tables. Your file itself is never changed.\n", Accent, false);
-            if (ai.Db.LoadWarnings != "") Write("Some statements in the file failed:\n" + string.Join("\n", ai.Db.LoadWarnings.Split('\n').Take(5)) + "\n", Color.DarkOrange, false);
+            UI(() => { FillTree(); ask.Focus(); });
+            Note("Loaded " + Path.GetFileName(f) + ": database " + ai.Db.Db + ", " + ai.Db.Tables.Count + " tables. Your file itself is never changed.", 0);
+            if (ai.Db.LoadWarnings != "") Note("Some statements in the file failed:\n" + string.Join("\n", ai.Db.LoadWarnings.Split('\n').Take(5)), 2);
             SetStatus("Reading the schema into the model (once per database)...");
             ai.Warm();
         });
     }
     void FillTree()
     {
+        var expanded = new HashSet<string>(tree.Nodes.Cast<TreeNode>().Where(n => n.IsExpanded).Select(n => n.Text));
         tree.BeginUpdate(); tree.Nodes.Clear();
-        foreach (var t in ai.Db.Tables) { var n = tree.Nodes.Add(t.Name + (t.IsView ? " (view)" : "")); foreach (var c in t.Cols) n.Nodes.Add(c.Name + "  " + c.Type.ToLower() + (c.Pk ? "  PK" : "") + (c.Ref != null ? "  > " + c.Ref : "")); }
+        foreach (var t in ai.Db.Tables)
+        {
+            var n = tree.Nodes.Add(t.Name); n.Tag = t;
+            foreach (var c in t.Cols) n.Nodes.Add(c.Name).Tag = c;
+            if (expanded.Contains(t.Name)) n.Expand();
+        }
         tree.EndUpdate();
+        dbText = ai.Db.Db == "" ? "" : "Database " + ai.Db.Db + "  \u00b7  " + ai.Db.Tables.Count + (ai.Db.Tables.Count == 1 ? " table" : " tables");
+        status.Invalidate();
     }
     void GoDesign()
     {
@@ -898,12 +1626,12 @@ class MainForm : Form
         ask.Clear(); string before = dbFile;
         Bg("Designing the database...", () =>
         {
-            Write("\n" + text + "\n", Accent, false);
-            int start = 0; var gate = new ManualResetEvent(false);
-            UI(() => { start = outBox.TextLength; gate.Set(); }); gate.WaitOne(2000);
+            var en = Sync(() => AddEntry("DB", text, true));
             Answer a = null; string keepOld = null;
             if (before != null) { keepOld = Path.Combine(Paths.Work, "before.sql"); File.Copy(before, keepOld, true); }
-            try { a = ai.Design(text, SetStatus, s => Write(s, Color.Gray, true)); }
+            try { a = ai.Design(text, s => { SetStatus(s); en.SetStatus(s); }, en.Stream); }
+            catch (OperationCanceledException) { UI(() => en.Stop("Stopped.", 0)); throw; }
+            catch (Exception) { UI(() => en.Stop("Stopped because of an error (see below).", 3)); throw; }
             finally
             {   // stopped or failed: bring the previous database back
                 if (a == null || a.Output == "")
@@ -913,59 +1641,54 @@ class MainForm : Form
                     UI(FillTree);
                 }
             }
-            UI(() => { outBox.Select(start, outBox.TextLength - start); outBox.ReadOnly = false; outBox.SelectedText = ""; outBox.ReadOnly = true; });
-            Write(a.Sql + "\n", Ink, true);
-            if (a.Sql != "") { UI(() => lastSql = a.Sql); sqlLog.AppendLine("/* " + text.Replace("*/", "* /").Replace("\n", "\r\n") + " */\r\n" + a.Sql.Replace("\n", "\r\n") + "\r\n"); }
-            if (a.Ok) Write("\nAll tables were created without errors (" + a.Seconds.ToString("0") + " s).\n", Color.SeaGreen, false);
-            else Write("\nProblem in this design: " + a.Error + "\n", Color.Firebrick, false);
-            foreach (var n in a.Notes) Write("Check this design: " + n + ".\n", Color.DarkOrange, false);
+            UI(() => en.Finish(a));
+            if (a.Sql != "") sqlLog.AppendLine("/* " + text.Replace("*/", "* /").Replace("\n", "\r\n") + " */\r\n" + a.Sql.Replace("\n", "\r\n") + "\r\n");
             if (a.Output == "") return;
             dbFile = Assistant.DesignFile; UI(FillTree);
-            Write("\nRelationships\n" + a.Output, Color.FromArgb(70, 78, 88), true);
-            Write("This is now the open database" + (before != null ? " (it replaced the previous one)" : "") + ". The tables are empty; you can ask questions about them.\n", Accent, false);
+            Note("This design is now the open database" + (before != null ? " (it replaced " + Path.GetFileName(before) + ")" : "") + ". The tables are empty; you can ask questions about them.", 0);
             SetStatus("Reading the schema into the model (once per database)..."); ai.Warm();
         });
     }
     void Go()
     {
         if (Assistant.IsDesign(ask.Text)) { GoDesign(); return; }
+        if (!ready) { SetStatus("Still starting, please wait."); return; }
         if (dbFile == null) { SetStatus("Open a database file first, or press Design from scenario."); return; }
-        var qs = Assistant.Split(ask.Text); if (qs.Count == 0) return;
+        var qs = Assistant.Split(ask.Text); if (qs.Count == 0 || busy) return;
         ask.Clear();
         Bg("Thinking...", () =>
         {
             for (int i = 0; i < qs.Count; i++)
             {
-                string tag = qs.Count > 1 ? "Question " + (i + 1) + " of " + qs.Count + ": " : "";
-                Write("\n" + (qs.Count > 1 ? (i + 1) + ". " : "") + qs[i] + "\n", Accent, false);
-                int start = 0; var gate = new ManualResetEvent(false);
-                UI(() => { start = outBox.TextLength; gate.Set(); }); gate.WaitOne(2000);
-                var a = ai.Ask(qs[i], s => SetStatus(tag + s), s => Write(s, Color.Gray, true));
-                UI(() => { outBox.Select(start, outBox.TextLength - start); outBox.ReadOnly = false; outBox.SelectedText = ""; outBox.ReadOnly = true; });
-                if (a.IsText) { Write(a.Text + "\n", Ink, false); sqlLog.AppendLine("-- " + qs[i] + "\r\n/* " + a.Text.Replace("*/", "* /") + " */\r\n"); continue; }
-                Write(a.Sql + "\n", Ink, true);
-                UI(() => lastSql = a.Sql);
-                sqlLog.AppendLine("-- " + (i + 1) + ". " + qs[i] + "\r\n" + a.Sql.Replace("\n", "\r\n") + "\r\n");
-                if (a.Ok) Write("Runs without errors (" + a.Seconds.ToString("0") + " s).\n", Color.SeaGreen, false);
-                else Write("Could not get this one to run: " + a.Error + "\n", Color.Firebrick, false);
-                foreach (var n in a.Notes) Write("Check this answer: " + n + ".\n", Color.DarkOrange, false);
-                if (a.Ok) Write(Pretty(a.Output) + "\n", Color.FromArgb(70, 78, 88), true);
+                string q = qs[i], tag = qs.Count > 1 ? "Question " + (i + 1) + " of " + qs.Count + ": " : "";
+                var en = Sync(() => AddEntry("Q" + (++qNo), q, false));
+                Answer a;
+                try { a = ai.Ask(q, s => { SetStatus(tag + s); en.SetStatus(s); }, en.Stream); }
+                catch (OperationCanceledException) { UI(() => en.Stop("Stopped.", 0)); throw; }
+                catch (Exception) { UI(() => en.Stop("Stopped because of an error (see below).", 3)); throw; }
+                UI(() => en.Finish(a));
+                if (a.IsText) sqlLog.AppendLine("-- " + q + "\r\n/* " + a.Text.Replace("*/", "* /") + " */\r\n");
+                else sqlLog.AppendLine("-- " + (i + 1) + ". " + q + "\r\n" + a.Sql.Replace("\n", "\r\n") + "\r\n");
                 UI(FillTree);
             }
         });
     }
-    public static string Pretty(string o)
+    // the mysql client's output without the echoed statements and timings
+    public static List<string> OutLines(string o)
     {
-        var lines = o.Replace("\r", "").Split('\n').ToList();
-        // -vv echoes each statement between dashed lines; drop the echo, keep tables and counts
         var res = new List<string>(); bool echo = false;
-        foreach (var l in lines)
+        foreach (var l in (o ?? "").Replace("\r", "").Split('\n'))
         {
             if (Regex.IsMatch(l, "^-{10,}$")) { echo = !echo; continue; }
             if (echo || l.StartsWith("Bye") || l.Trim() == "") continue;
             res.Add(Regex.Replace(l, @" \(\d+[\d.]* sec\)$| \([\d.]+ sec\)", ""));
         }
         while (res.Count > 0 && res[0].StartsWith("Query OK, 0 rows")) res.RemoveAt(0);
+        return res;
+    }
+    public static string Pretty(string o)
+    {
+        var res = OutLines(o);
         if (res.Count == 0) return "Done.";
         if (res.Count > 70) return string.Join("\n", res.Take(60)) + "\n... (" + (res.Count - 60) + " more lines)";
         return string.Join("\n", res);

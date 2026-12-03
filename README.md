@@ -43,6 +43,7 @@ has **never run**.
 | 🏗️ **Design from scenario** | Text in; tested tables, keys and relationships out |
 | 📚 **Knows the course** | Learns from 81 lab examples at question time; add your own in a text file |
 | 📋 **Batch mode** | Paste a whole numbered question sheet |
+| 🖥️ **Database-tool look** | SQL with line numbers, a result grid with column types and NULLs, copy or CSV export, dark and light themes, a built-in guide |
 | 🔒 **Private** | Your data and questions stay on the PC |
 
 ## 🧠 How it works
@@ -87,7 +88,7 @@ Tested on a real 4 GB RAM Windows 11 PC. Every part was chosen or tuned to be sm
 |---|---|---|
 | AI model | 1.5B weights quantized to 4 bits: from 3.1 GB to **986 MB** | about 1.2 GB |
 | Database | MariaDB with a 24 MB buffer pool and unused features off | about 60 MB |
-| App | One native Windows program of about 100 KB | about 60 MB |
+| App | One native Windows program of about 150 KB | about 60 MB |
 
 - **Survives slow pendrives:** the model is read into RAM once, so answering never waits on USB.
 - **Adapts to the processor:** 14 CPU builds ship in the folder, and llama.cpp loads the one that suits the machine.
@@ -98,7 +99,7 @@ Tested on a real 4 GB RAM Windows 11 PC. Every part was chosen or tuned to be sm
 
 | Layer | Technology |
 |---|---|
-| **App** | C# 5, .NET Framework, WinForms: about 1,000 lines, compiled with the compiler that ships with Windows |
+| **App** | C# 5, .NET Framework, WinForms: about 1,800 lines, compiled with the compiler that ships with Windows |
 | **AI model** | Qwen2.5-Coder 1.5B Instruct, GGUF Q4_K_M |
 | **Inference** | llama.cpp `llama-server`, CPU only, streaming over localhost |
 | **Database** | Portable MariaDB 10.11 |
@@ -156,13 +157,14 @@ The original model's SQL ran without errors on 79 of the 80 questions.
 ## ▶️ How to use
 
 1. Copy the full `TextToSQL` folder to a pendrive and open `TextToSQL.exe`.
-2. Click **Open database (.sql)**, or paste a scenario and click **Design from scenario**.
+2. Click **Open .sql**, or paste a scenario and click **Design from scenario**.
 3. Type a question or paste a numbered list, then press **Ask**.
+4. Press **Guide** (F1) in the app for step-by-step help.
 
 ## ⚠️ Know its limits
 
 This is an experimental project with a small model. SQL that runs can still be wrong, complex joins are its weakest
-area, and larger designs may miss a link. Check the answers, especially those with an orange warning.
+area, and larger designs may miss a link. Check the answers, especially those with a "Check this answer" note.
 
 ## 📁 Repository
 

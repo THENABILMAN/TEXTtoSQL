@@ -10,3 +10,6 @@ train/hf/
 train/out/
 __pycache__/
 train/*.jsonl
+# app settings written next to the exe
+pendrive/TextToSQL/settings.txt
+pendrive/TextToSQL/TextToSQL_old*.exe
