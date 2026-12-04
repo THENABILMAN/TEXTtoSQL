@@ -638,13 +638,15 @@ class Stmt
             if (cur != null && lines[i] != "Bye") cur.Lines.Add(lines[i]);
         }
         foreach (var s in list) s.Finish();
-        var err = Regex.Match(error ?? "", @"^ERROR (\d+) \(\w+\)(?: at line \d+)?: (.*)$", RegexOptions.Multiline);
-        string msg = err.Success ? "#" + err.Groups[1].Value + " - " + err.Groups[2].Value.Trim() : (error ?? "").Trim();
-        if (msg != "")
+        // errors arrive in order; each belongs to the next echoed statement that printed no result
+        var errs = Regex.Matches(error ?? "", @"^ERROR (\d+) \(\w+\)(?: at line \d+)?: (.*)$", RegexOptions.Multiline).Cast<Match>()
+            .Select(m => "#" + m.Groups[1].Value + " - " + m.Groups[2].Value.Trim()).ToList();
+        if (errs.Count == 0 && (error ?? "").Trim() != "") errs.Add(error.Trim());
+        var silent = list.Where(s => s.Tables.Count == 0 && s.Info == "" && !s.Empty).ToList();
+        if (errs.Count == 1 && silent.Count > 0) silent[silent.Count - 1].Error = errs[0];   // stopped at the first error: the last statement
+        else for (int k = 0; k < errs.Count; k++)
         {
-            var target = list.LastOrDefault(s => s.Tables.Count == 0 && s.Info == "" && !s.Empty);
-            if (target == null) { target = new Stmt(); list.Add(target); }
-            target.Error = msg;
+            if (k < silent.Count) silent[k].Error = errs[k]; else list.Add(new Stmt { Error = errs[k] });
         }
         return list;
     }
@@ -718,8 +720,10 @@ class AdminForm : Form
 
         // the SQL tab's parts live for the whole session
         sql.Height = 210; sql.Run += () => Go();
+        // several lines, so a pasted question keeps all of it; Enter asks, Shift+Enter starts a new line
         ask.Font = new Font("Segoe UI", 11f); ask.BorderStyle = BorderStyle.FixedSingle;
-        ask.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Write(); } };
+        ask.Multiline = true; ask.AcceptsReturn = true; ask.WordWrap = true; ask.ScrollBars = ScrollBars.Vertical; ask.Height = 86;
+        ask.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && !e.Shift) { e.SuppressKeyPress = true; Write(); } };
         delim.Text = ";"; delim.Width = 60; delim.Font = Pm.Mono;
         again.Text = "Show this query here again"; again.Checked = true; again.AutoSize = true;
         rollback.Text = "Rollback when finished"; rollback.AutoSize = true;
@@ -916,13 +920,14 @@ class AdminForm : Form
         new[] { "SQL tab: run your own SQL",
             "\u2022  Type one or more statements, each ending with ; and press Go (or Ctrl+Enter).\n" +
             "\u2022  Every statement gets its own result: a green bar (rows shown, time taken), the query, and the result table. An error shows in red with the exact MySQL message, for example #1054 - Unknown column.\n" +
+            "•  A blue \"Stopped by SIGNAL\" bar is a trigger or procedure refusing a statement on purpose, which is what a \"must fail\" test wants to see. The statements after it still run.\n" +
             "\u2022  Delimiter: for procedures, functions and triggers, set it to $$ and end each statement with $$ instead of ;.\n" +
             "\u2022  Show this query here again: keeps your SQL in the box after Go.\n" +
             "\u2022  Rollback when finished: runs your SQL, shows the result, then undoes changes to data. Good for trying an UPDATE or DELETE safely.\n" +
             "\u2022  Enable foreign key checks: untick only if you must insert rows in an order the keys would refuse.\n" +
             "\u2022  Clear empties the box, Format lays the SQL out on lines, Copy puts it on the clipboard. Under each result: Copy to clipboard and Export CSV." },
         new[] { "Ask in plain English",
-            "Type a question at the top of the SQL tab, for example \"Show each department and how many employees work in it\", and press Write SQL (or Enter).\n" +
+            "Type a question at the top of the SQL tab, for example \"Show each department and how many employees work in it\", and press Write SQL (or Enter). You can paste a whole assignment question, several lines long; Shift+Enter starts a new line.\n" +
             "The AI writes the SQL into the box, tests it on a copy of the database, fixes its own errors, then runs it and shows the result. A yellow bar means \"check this answer\".\n" +
             "It is a small offline model: it can be wrong. Read the SQL, and check the result makes sense before you hand it in." },
         new[] { "Designer: a database from a scenario",
@@ -1019,15 +1024,15 @@ class AdminForm : Form
 
     // ---- SQL tab
     Words aiHint;
-    string AiHint() { return aiReady ? "The AI writes the SQL into the box below, tests it on a copy of the database, then runs it. Reset undoes any change." : "The AI is " + aiState + " You can type SQL below meanwhile."; }
+    string AiHint() { return aiReady ? "Enter asks, Shift+Enter starts a new line. The AI writes the SQL into the box below, tests it on a copy of the database, then runs it. Reset undoes any change." : "The AI is " + aiState + " You can type SQL below meanwhile."; }
     void SqlTab()
     {
         var askBox = page.Add(new Box("Ask in plain English"));
         ask.Location = new Point(16, askBox.Top0 + 2); askBox.Controls.Add(ask);
         write = new PButton("Write SQL"); write.Enabled = aiReady && !busy; write.Click += (s, e) => Write(); askBox.Controls.Add(write);
         var hint = aiHint = new Words(AiHint(), Pm.Small, Pm.Mute);
-        hint.Location = new Point(16, askBox.Top0 + 40); askBox.Controls.Add(hint);
-        askBox.Inner = 62;
+        hint.Location = new Point(16, askBox.Top0 + ask.Height + 10); askBox.Controls.Add(hint);
+        askBox.Inner = ask.Height + 32;
         askBox.Resize += (s, e) => { write.Location = new Point(askBox.Width - write.Width - 16, askBox.Top0); ask.Width = write.Left - 26; hint.Width = askBox.Width - 32; hint.Height = 20; };
 
         var box = page.Add(new Box("Run SQL query/queries on database " + ai.Db.Db + ":"));
@@ -1058,7 +1063,7 @@ class AdminForm : Form
     void Write()
     {
         if (busy || !aiReady || file == null) return;
-        string q = ask.Text.Trim(); if (q == "") { ask.Focus(); return; }
+        string q = ask.Text.Replace("\r", "").Trim(); if (q == "") { ask.Focus(); return; }
         if (tabs.Active != "SQL") ShowTab("SQL");
         RemoveResults();
         string before = sql.Text; bool first = true; Answer a = null;
@@ -1075,7 +1080,8 @@ class AdminForm : Form
             if (!a.Ok) Note(2, "The AI could not write SQL that runs" + (a.Error != "" ? ": " + a.Error : ".") + " Fix it by hand, or ask again in other words.");
             else
             {
-                if (a.Notes.Count > 0) Note(1, "Written, tested and run. Check this answer: " + string.Join("; ", a.Notes.Select(n => n.Split('\n')[0])) + ".");
+                // a note can run over several lines (the other draft's SQL): show all of it
+                if (a.Notes.Count > 0) Note(1, "Written, tested and run. Check this answer:\n" + string.Join("\n", a.Notes.Select(n => n.Trim())));
                 else Note(0, "Written, tested and run in " + a.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s.");
                 Go(true);   // no need to press Go: the result appears below at once
             }
@@ -1120,8 +1126,10 @@ class AdminForm : Form
         List<Stmt> res = null; var sw = Stopwatch.StartNew();
         Bg(() =>
         {
-            var r = ai.Db.Exec(full, "-t -vvv", 120);
-            res = Stmt.Parse(r.Output, r.Ok ? "" : r.Error);
+            // a trigger or procedure with SIGNAL is tested with statements that must fail: run past them, as the engine does
+            bool signal = change && Regex.IsMatch(body, @"\bSIGNAL\s+SQLSTATE\b", RegexOptions.IgnoreCase);
+            var r = ai.Db.Exec(full, "-t -vvv" + (signal ? " --force" : ""), 120);
+            res = Stmt.Parse(r.Output, r.Ok && !signal ? "" : r.Error);   // with --force the client reports success, so read its errors anyway
             res.RemoveAll(s => s.Error == "" && (pre.Contains(s.Sql) || (rb && s.Sql == "ROLLBACK") || s.Sql == ""));
             if (change && !rb) { ai.Keep(body); ai.Db.ReadSchema(); }
         }, () =>
@@ -1151,6 +1159,12 @@ class AdminForm : Form
     {
         string took = s.Time != "" ? " (Query took " + decimal.Parse(s.Time, CultureInfo.InvariantCulture).ToString("0.0000", CultureInfo.InvariantCulture) + " seconds.)" : "";
         Control first;
+        if (s.Error.StartsWith("#1644 "))
+        {   // raised by a SIGNAL in a trigger or procedure: the refusal a "must fail" test is looking for
+            first = page.Add(new Bar(1, "Stopped by SIGNAL, as a test that must fail expects\nMySQL said:  " + s.Error));
+            if (s.Sql != "") page.Add(new Echo(s.Sql));
+            return first;
+        }
         if (s.Error != "")
         {
             first = page.Add(new Bar(2, "Error\nMySQL said:  " + s.Error));
