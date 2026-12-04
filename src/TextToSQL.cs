@@ -19,7 +19,8 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using System.Reflection;
 
-// shown in the .exe's Properties > Details
+// shown in the .exe's Properties > Details (TextToSQL Admin.exe has its own, in Admin.cs)
+#if !ADMIN
 [assembly: AssemblyTitle("TEXTtoSQL by THENABILMAN")]
 [assembly: AssemblyDescription("Offline Text-to-SQL assistant by THENABILMAN")]
 [assembly: AssemblyProduct("TEXTtoSQL")]
@@ -27,6 +28,7 @@ using System.Reflection;
 [assembly: AssemblyCopyright("Copyright (c) 2026 Mohammad Ali Nabil. MIT License.")]
 [assembly: AssemblyVersion("1.3.0.0")]
 [assembly: AssemblyFileVersion("1.3.0.0")]
+#endif
 
 static class Brand
 {
@@ -139,6 +141,9 @@ class Sandbox
         }
         return r;
     }
+
+    // any statements, with any client options (used by TextToSQL Admin)
+    public SqlResult Exec(string sql, string extra, int seconds) { return Client(sql, extra, true, seconds); }
 
     public List<string[]> Rows(string sql)
     {
@@ -449,6 +454,8 @@ class Assistant
     public void Open(string file) { kept.Clear(); Db.Load(file); }
     public void Warm() { try { Llm.Complete(System("") + "<|im_start|>user\n", 1, 0, new string[0], null); } catch (WebException) { } }
     public void ResetDb() { kept.Clear(); Db.Reset(); Db.ReadSchema(); }
+    // a change made outside Ask (TextToSQL Admin's Go button): replayed whenever the database is restored
+    public void Keep(string sql) { kept.Add(sql); }
 
     static bool IsConcept(string q)
     {

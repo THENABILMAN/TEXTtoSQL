@@ -12,4 +12,5 @@ __pycache__/
 train/*.jsonl
 # app settings written next to the exe
 pendrive/TextToSQL/settings.txt
+pendrive/TextToSQL/admin_settings.txt
 pendrive/TextToSQL/TextToSQL_old*.exe

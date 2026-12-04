@@ -167,6 +167,23 @@ The original model's SQL ran without errors on 79 of the 80 questions.
 3. Type a question or paste a numbered list, then press **Ask**.
 4. Press **Guide** (F1) in the app for step-by-step help.
 
+### 🗂️ TEXTtoSQL Admin: the database-admin view
+
+`TextToSQL Admin.exe`, in the same folder, opens the same `.sql` files in a classic database-admin page layout, for
+students who want to work with the database directly:
+
+- **Left:** the database tree with tables, views and columns (keys marked). Click a table to open it.
+- **Tabs:** Browse (paged rows), Structure (columns, indexes, foreign keys), SQL, Insert, Export (SQL dump or CSV),
+  Import, Routines and Triggers.
+- **SQL tab:** an editor with line numbers and colours, a delimiter box, *Rollback when finished* and *Enable foreign
+  key checks*, and **Go**. Each statement gets a result bar ("Showing rows 0 - 2 (3 total, Query took …)"), the
+  query, and a result grid, or the exact MySQL error.
+- **Ask in plain English:** the AI writes the SQL into the editor after testing it on a copy; nothing changes until you
+  press **Go**.
+
+It uses the same AI model and database engine as `TextToSQL.exe`. Each app loads its own copy of the model, so on a
+4 GB PC open one of them at a time.
+
 ## ⚠️ Know its limits
 
 This is an experimental project with a small model. SQL that runs can still be wrong, complex joins are its weakest
@@ -176,7 +193,7 @@ area, and larger designs may miss a link. Check the answers, especially those wi
 
 | Folder | Contents |
 |---|---|
-| `src/` | App source and `build.bat` |
+| `src/` | App source, `build.bat`, and `build_admin.bat` for `TextToSQL Admin.exe` (`TextToSQL.cs` + `Admin.cs`) |
 | `pendrive/` | Compiled app and lab examples |
 | `eval/` | Benchmarks, reference answers and results |
 | `train/` | Data generator, GPU training and comparison scripts |
