@@ -226,6 +226,8 @@ static class Hl
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, ref Point l);
     const int WM_SETREDRAW = 0x0B, EM_GETSCROLLPOS = 0x400 + 221, EM_SETSCROLLPOS = 0x400 + 222, EM_SETEVENTMASK = 0x400 + 69;
 
+    public static Point ScrollPos(RichTextBox r) { var p = new Point(); if (r.IsHandleCreated) SendMessage(r.Handle, EM_GETSCROLLPOS, IntPtr.Zero, ref p); return p; }
+
     // colour a RichTextBox in place, keeping the caret, the selection and the scroll position
     public static void Paint(RichTextBox r)
     {
@@ -275,9 +277,20 @@ static class Hl
 }
 
 // ------------------------------------------------------------------ SQL box with line numbers
+// the SQL editor: the mouse wheel scrolls its text while it can, then the page
+class Editor : RichTextBox
+{
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg != 0x020A) { base.WndProc(ref m); return; }
+        var before = Hl.ScrollPos(this); base.WndProc(ref m);
+        if (Hl.ScrollPos(this) == before) { var p = Page.Of(this); if (p != null) p.Wheel((short)((long)m.WParam >> 16)); }
+    }
+}
+
 class SqlBox : Panel
 {
-    public readonly RichTextBox T = new RichTextBox();
+    public readonly RichTextBox T = new Editor();
     readonly Panel gutter = new Panel();
     readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 250 };
     readonly Stack<Tuple<string, int>> undo = new Stack<Tuple<string, int>>(), redo = new Stack<Tuple<string, int>>();
@@ -374,6 +387,12 @@ class Echo : RichTextBox, IFit
         HandleCreated += (s, e) => Hl.Paint(this);
     }
     public int HeightFor(int w) { return h; }
+    // the box never scrolls itself (it is as tall as its text), so the mouse wheel scrolls the page
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x020A) { var p = Page.Of(this); if (p != null) { p.Wheel((short)((long)m.WParam >> 16)); return; } }
+        base.WndProc(ref m);
+    }
 }
 
 // result rows
@@ -499,6 +518,7 @@ class Page : Panel
         finally { busy = false; }
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
+    public static Page Of(Control c) { while (c != null && !(c is Page)) c = c.Parent; return c as Page; }
     public void Wheel(int delta) { AutoScrollPosition = new Point(0, Math.Max(0, -AutoScrollPosition.Y - delta)); }
     public void ScrollTo(Control c) { AutoScrollPosition = new Point(0, Math.Max(0, c.Top - AutoScrollPosition.Y - Pad)); }
 }
