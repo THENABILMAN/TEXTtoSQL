@@ -1,7 +1,7 @@
 // TEXTtoSQL Admin: a second window for the same pendrive, laid out like a classic web database admin page.
 // Database tree on the left, tabs on top, a SQL box with line numbers and a Go button, and the result of every
 // statement below it. One extra line asks in plain English: the same model and checks as TextToSQL.exe write the
-// SQL into the box, and you press Go.
+// SQL into the box and run it at once, as if Go had been pressed. The Designer tab turns a scenario into tables.
 // Author: Mohammad Ali Nabil. Build: src\build_admin.bat (compiles TextToSQL.cs and this file together).
 using System;
 using System.Collections.Generic;
@@ -171,6 +171,18 @@ class Words : Label, IFit
 {
     public Words(string text, Font f, Color c) { Text = text; Font = f; ForeColor = c; AutoSize = false; UseMnemonic = false; BackColor = Color.Transparent; }
     public int HeightFor(int w) { return Pm.WrapH(Text, Font, w) + 4; }
+}
+
+// a box holding a paragraph of text that wraps to the box width (the Guide's sections)
+class Doc : Box, IFit
+{
+    readonly Words body;
+    public Doc(string legend, string text) : base(legend) { body = new Words(text, Pm.Sans, Pm.Text); body.Location = new Point(16, Top0); Controls.Add(body); }
+    public new int HeightFor(int w)
+    {
+        int h = body.HeightFor(w - 32); body.Size = new Size(w - 32, h); Inner = h;
+        return base.HeightFor(w);
+    }
 }
 
 // ------------------------------------------------------------------ SQL colours
@@ -562,11 +574,44 @@ class Brandmark : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.Clear(Pm.Nav);
+        const int logo = 38, gap = 9;
         int w1 = TextRenderer.MeasureText(g, Brand.Name, Name1, Size.Empty, TextFormatFlags.NoPadding).Width;
-        int x = Math.Max(8, (Width - w1 - TextRenderer.MeasureText(g, " Admin", Name2, Size.Empty, TextFormatFlags.NoPadding).Width) / 2);
-        TextRenderer.DrawText(g, Brand.Name, Name1, new Point(x, 6), Pm.Link, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, " Admin", Name2, new Point(x + w1, 6), Color.FromArgb(120, 120, 120), TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, "by " + Brand.Author, Sig, new Rectangle(0, 40, Width, 16), Color.FromArgb(150, 150, 150), TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+        int w2 = TextRenderer.MeasureText(g, " Admin", Name2, Size.Empty, TextFormatFlags.NoPadding).Width;
+        int x = Math.Max(8, (Width - logo - gap - w1 - w2) / 2);
+        Logo.Draw(g, x, 10, logo);
+        int tx = x + logo + gap;
+        TextRenderer.DrawText(g, Brand.Name, Name1, new Point(tx, 4), Pm.Link, TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, " Admin", Name2, new Point(tx + w1, 4), Color.FromArgb(120, 120, 120), TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, "by " + Brand.Author, Sig, new Rectangle(tx, 37, w1 + w2, 16), Color.FromArgb(150, 150, 150), TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+    }
+}
+
+// the app's logo: a white database with a speech-bubble tail on an orange tile (also drawn by make_admin_icon.ps1)
+static class Logo
+{
+    public static void Draw(Graphics g, float x, float y, float s)
+    {
+        var old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
+        Color orange = Color.FromArgb(251, 123, 36), edge = Color.FromArgb(222, 96, 16);
+        float d = Math.Max(4, s * 0.36f);
+        using (var p = new GraphicsPath())
+        {
+            p.AddArc(x, y, d, d, 180, 90); p.AddArc(x + s - d, y, d, d, 270, 90);
+            p.AddArc(x + s - d, y + s - d, d, d, 0, 90); p.AddArc(x, y + s - d, d, d, 90, 90); p.CloseFigure();
+            using (var b = new LinearGradientBrush(new PointF(x, y - 1), new PointF(x, y + s + 1), orange, edge)) g.FillPath(b, p);
+        }
+        float w = s * 0.52f, h = s * 0.56f, cx = x + (s - w) / 2, cy = y + s * 0.18f, eh = h * 0.26f;
+        using (var wb = new SolidBrush(Color.White))
+        using (var pen = new Pen(orange, Math.Max(1f, s * 0.035f)))
+        {
+            g.FillRectangle(wb, cx, cy + eh / 2, w, h - eh);
+            g.FillEllipse(wb, cx, cy + h - eh, w, eh);
+            g.FillEllipse(wb, cx, cy, w, eh);
+            g.DrawArc(pen, cx, cy + h * 0.30f, w, eh, 0, 180);
+            g.DrawArc(pen, cx, cy + h * 0.55f, w, eh, 0, 180);
+            g.FillPolygon(wb, new[] { new PointF(cx + w * 0.62f, cy + h - eh * 0.2f), new PointF(cx + w * 0.95f, y + s * 0.90f), new PointF(cx + w * 0.92f, cy + h - eh * 0.5f) });
+        }
+        g.SmoothingMode = old;
     }
 }
 
@@ -672,7 +717,7 @@ class AdminForm : Form
         Controls.Add(right); Controls.Add(edge); Controls.Add(left);
 
         // the SQL tab's parts live for the whole session
-        sql.Height = 300; sql.Run += () => Go();
+        sql.Height = 210; sql.Run += () => Go();
         ask.Font = new Font("Segoe UI", 11f); ask.BorderStyle = BorderStyle.FixedSingle;
         ask.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Write(); } };
         delim.Text = ";"; delim.Width = 60; delim.Font = Pm.Mono;
@@ -680,8 +725,7 @@ class AdminForm : Form
         rollback.Text = "Rollback when finished"; rollback.AutoSize = true;
         fkeys.Text = "Enable foreign key checks"; fkeys.Checked = true; fkeys.AutoSize = true;
 
-        file = start;
-        if (file == null) try { var l = File.ReadAllLines(Settings).FirstOrDefault(x => x.StartsWith("last=")); if (l != null && File.Exists(l.Substring(5))) file = l.Substring(5); } catch { }
+        file = start;   // only a file given on the command line opens by itself; otherwise the start page shows
         Status();
         ShowTab("");
         Shown += (s, e) => new Thread(Boot) { IsBackground = true }.Start();
@@ -693,13 +737,13 @@ class AdminForm : Form
         try
         {
             ai.Db.Start(); dbReady = true;
-            if (file != null) { try { ai.Open(file); Later(AfterOpen); } catch (Exception x) { var f = file; file = null; Later(() => { ShowTab(""); Message(2, "Could not open " + Path.GetFileName(f) + ": " + x.Message); }); } }
-            else Later(() => ShowTab(""));
+            if (file != null) { try { lock (ai) ai.Open(file); Later(AfterOpen); } catch (Exception x) { var f = file; file = null; Later(() => { ShowTab(""); Message(2, "Could not open " + Path.GetFileName(f) + ": " + x.Message); }); } }
+            else Later(() => ShowTab(""));   // the start page offers Open .sql file and Design from scenario
         }
         catch (Exception x) { Later(() => { page.Clear(); page.Add(new Bar(2, "The built-in database could not start. " + x.Message)); }); return; }
-        try { ai.Llm.Start(); ai.Warm(); aiReady = true; aiState = "ready"; }
+        try { ai.Llm.Start(); lock (ai) ai.Warm(); aiReady = true; aiState = "ready"; }
         catch (Exception x) { aiState = "not available (" + x.Message.Split('\n')[0] + "). SQL still works."; }
-        Later(() => { Status(); if (write != null) write.Enabled = aiReady && !busy; });
+        Later(() => { Enable(); if (aiHint != null && !aiHint.IsDisposed) aiHint.Text = AiHint(); if (tabs.Active == "Designer") ShowTab("Designer"); });
     }
     void Later(Action a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch (InvalidOperationException) { } }
     void Bg(Action work, Action done)
@@ -713,7 +757,7 @@ class AdminForm : Form
         }) { IsBackground = true };
         t.Start();
     }
-    void Enable() { if (go != null && !go.IsDisposed) go.Enabled = !busy; if (write != null && !write.IsDisposed) write.Enabled = !busy && aiReady; UseWaitCursor = busy; Status(); }
+    void Enable() { if (go != null && !go.IsDisposed) go.Enabled = !busy; if (write != null && !write.IsDisposed) write.Enabled = !busy && aiReady; if (designB != null && !designB.IsDisposed) designB.Enabled = !busy && aiReady; UseWaitCursor = busy; Status(); }
     void Status()
     {
         status.Text = (dbReady ? (file != null ? "Database: " + Path.GetFileName(file) : "Database: ready, no file open") : "Database: starting...") +
@@ -724,6 +768,7 @@ class AdminForm : Form
     {
         if (e.Control && e.KeyCode == Keys.O) { e.Handled = true; OpenDialog(); }
         else if (e.KeyCode == Keys.F5) { e.Handled = true; ShowTab(tabs.Active); }
+        else if (e.KeyCode == Keys.F1) { e.Handled = true; ShowTab("Guide"); }
         base.OnKeyDown(e);
     }
 
@@ -733,16 +778,17 @@ class AdminForm : Form
         if (busy || !dbReady) return;
         using (var d = new OpenFileDialog { Filter = "SQL files (*.sql)|*.sql|All files|*.*", Title = "Open a database (.sql)" })
         {
+            try { var l = File.ReadAllLines(Settings).FirstOrDefault(x => x.StartsWith("last=")); if (l != null && Directory.Exists(Path.GetDirectoryName(l.Substring(5)))) d.InitialDirectory = Path.GetDirectoryName(l.Substring(5)); } catch { }
             if (d.ShowDialog(this) != DialogResult.OK) return;
             string f = d.FileName;
-            Bg(() => ai.Open(f), () => { file = f; try { File.WriteAllText(Settings, "last=" + f + "\n"); } catch { } AfterOpen(); });
+            Bg(() => { lock (ai) ai.Open(f); if (aiReady) lock (ai) ai.Warm(); }, () => { file = f; try { File.WriteAllText(Settings, "last=" + f + "\n"); } catch { } AfterOpen(); });
         }
     }
     void AfterOpen()
     {
         table = ""; BuildTree(); Status();
         var t = string.IsNullOrEmpty(ai.Db.LoadWarnings) ? null : Regex.Match(ai.Db.LoadWarnings, @"ERROR[^\n]*").Value;
-        ShowTab("Structure");
+        ShowTab("SQL");
         if (!string.IsNullOrEmpty(t)) Message(1, "Loaded with a warning from the file: " + t);
     }
     void ResetDb()
@@ -817,11 +863,12 @@ class AdminForm : Form
     {
         if (busy) return;
         crumbs.Db = file != null ? ai.Db.Db : ""; crumbs.Table = table; crumbs.Invalidate();
-        var list = file == null ? new[] { "SQL" } : table == "" ? new[] { "Structure", "SQL", "Export", "Import", "Routines", "Triggers" } : new[] { "Browse", "Structure", "SQL", "Insert", "Export", "Triggers" };
+        var list = file == null ? new[] { "SQL", "Designer", "Guide" } : table == "" ? new[] { "Structure", "SQL", "Export", "Import", "Routines", "Triggers", "Designer", "Guide" } : new[] { "Browse", "Structure", "SQL", "Insert", "Export", "Triggers", "Guide" };
         if (!list.Contains(name)) name = list[0];
         tabs.Set(list, name);
         page.Clear(); aiNote = null;
-        if (file == null && dbReady) { Welcome(); return; }
+        if (name == "Guide") { GuideTab(); return; }
+        if (file == null && dbReady && name != "Designer") { Welcome(); return; }
         if (!dbReady) { page.Add(new Bar(1, "Starting the built-in database...")); return; }
         switch (name)
         {
@@ -831,6 +878,7 @@ class AdminForm : Form
             case "Insert": InsertTab(); break;
             case "Export": ExportTab(); break;
             case "Import": ImportTab(); break;
+            case "Designer": DesignTab(); break;
             case "Routines": Show("SELECT routine_name AS Name, routine_type AS Type, IFNULL(dtd_identifier, '') AS `Returns`, REPLACE(REPLACE(LEFT(routine_definition, 120), '\\n', ' '), '\\r', ' ') AS Definition " +
                 "FROM information_schema.routines WHERE routine_schema = DATABASE() ORDER BY routine_type, routine_name;", "There are no stored procedures or functions in this database."); break;
             case "Triggers": Show("SELECT trigger_name AS Name, event_object_table AS `Table`, action_timing AS `Time`, event_manipulation AS Event, REPLACE(REPLACE(LEFT(action_statement, 120), '\\n', ' '), '\\r', ' ') AS Statement " +
@@ -845,19 +893,139 @@ class AdminForm : Form
     {
         var box = page.Add(new Box("Open a database"));
         var w = new Words("Open the .sql file of your lab database. TEXTtoSQL Admin loads it into its own built-in MariaDB, so your file is never changed. " +
-            "Then browse tables, run SQL with Go, or type a question in plain English and press Write SQL.", Pm.Sans, Pm.Text);
+            "No file yet? Paste a scenario and the AI designs the database for you. New here? Open the Guide tab (F1).", Pm.Sans, Pm.Text);
         w.Location = new Point(16, box.Top0); w.Size = new Size(700, 44); box.Controls.Add(w);
         var b = new PButton("Open .sql file..."); b.Location = new Point(16, box.Top0 + 52); b.Click += (s, e) => OpenDialog(); box.Controls.Add(b);
+        var dz = new PButton("Design from scenario..."); dz.Location = new Point(b.Right + 8, box.Top0 + 52); dz.Click += (s, e) => ShowTab("Designer"); box.Controls.Add(dz);
         box.Inner = 84; page.Relayout();
     }
 
+    // ---- Guide: how to use the app, one box per topic
+    static readonly string[][] GuideText =
+    {
+        new[] { "Getting started",
+            "1.  Press Open .sql file (or Open .sql... at the top left, or Ctrl+O) and pick the file of your lab database, for example lab6.sql.\n" +
+            "2.  The tables appear on the left and the SQL tab opens. Type SQL and press Go, or ask in plain English.\n" +
+            "3.  No file? Press Design from scenario and let the AI build the tables for you.\n" +
+            "Your .sql file is never changed: the app loads it into its own built-in MariaDB and works on that copy. Everything runs on this PC, with no internet." },
+        new[] { "The screen",
+            "\u2022  Left: the database and its tables. Click a table to open it; click the small + to see its columns (keys have a key icon).\n" +
+            "\u2022  Top bar: where you are, Server \u00bb Database \u00bb Table.\n" +
+            "\u2022  Tabs: what you can do with the database, or with the table you clicked.\n" +
+            "\u2022  Bottom left: whether the database and the AI are ready." },
+        new[] { "SQL tab: run your own SQL",
+            "\u2022  Type one or more statements, each ending with ; and press Go (or Ctrl+Enter).\n" +
+            "\u2022  Every statement gets its own result: a green bar (rows shown, time taken), the query, and the result table. An error shows in red with the exact MySQL message, for example #1054 - Unknown column.\n" +
+            "\u2022  Delimiter: for procedures, functions and triggers, set it to $$ and end each statement with $$ instead of ;.\n" +
+            "\u2022  Show this query here again: keeps your SQL in the box after Go.\n" +
+            "\u2022  Rollback when finished: runs your SQL, shows the result, then undoes changes to data. Good for trying an UPDATE or DELETE safely.\n" +
+            "\u2022  Enable foreign key checks: untick only if you must insert rows in an order the keys would refuse.\n" +
+            "\u2022  Clear empties the box, Format lays the SQL out on lines, Copy puts it on the clipboard. Under each result: Copy to clipboard and Export CSV." },
+        new[] { "Ask in plain English",
+            "Type a question at the top of the SQL tab, for example \"Show each department and how many employees work in it\", and press Write SQL (or Enter).\n" +
+            "The AI writes the SQL into the box, tests it on a copy of the database, fixes its own errors, then runs it and shows the result. A yellow bar means \"check this answer\".\n" +
+            "It is a small offline model: it can be wrong. Read the SQL, and check the result makes sense before you hand it in." },
+        new[] { "Designer: a database from a scenario",
+            "Paste a scenario (what must be stored and how things are linked) into the Designer tab and press Design. The AI designs the tables, primary and foreign keys, builds them and checks them.\n" +
+            "The new tables become the open database; they are empty. Their SQL appears in the SQL tab, and the relationships (1 : many) are listed above it. Use Export to save the design as a .sql file." },
+        new[] { "Browse, Structure and Insert",
+            "\u2022  Browse: the rows of a table, 25 at a time. Use << < > >> to move and Number of rows to show more.\n" +
+            "\u2022  Structure: for the database, its tables with row counts and sizes; for a table, its columns (type, NULL, default, key), indexes and foreign keys.\n" +
+            "\u2022  Insert: a form for adding one row. Fill the values, tick Null to leave one empty, then press Go." },
+        new[] { "Export and Import",
+            "\u2022  Export: save the whole database, or one table, as SQL (CREATE TABLE and INSERT statements, plus triggers and routines) or as CSV for Excel.\n" +
+            "\u2022  Import: run another .sql file on the open database (adds tables or rows), or open it instead of the current one." },
+        new[] { "Routines and Triggers",
+            "\u2022  Routines: the stored procedures (CREATE PROCEDURE, run with CALL) and functions (CREATE FUNCTION, used inside a query) in the database.\n" +
+            "\u2022  Triggers: code that runs by itself BEFORE or AFTER an INSERT, UPDATE or DELETE on a table. The list shows the table, the time, the event and the code.\n" +
+            "Create them in the SQL tab with the $$ delimiter, or ask the AI; the lists only show what exists." },
+        new[] { "Undo and safety",
+            "\u2022  Reset (top left) reloads your .sql file and undoes every change made in this session.\n" +
+            "\u2022  Changes stay only in the built-in database and are lost when you close the app. To keep them, use Export.\n" +
+            "\u2022  Each statement may run for up to 60 seconds, and a result shows at most 1,000 rows." },
+        new[] { "Shortcuts and tips",
+            "Ctrl+Enter  run the SQL (Go)      Enter  ask the AI (in the question box)      Ctrl+O  open a .sql file\n" +
+            "F5  refresh the tab      F1  this guide\n" +
+            "On a 4 GB PC, open either TextToSQL.exe or TextToSQL Admin.exe, not both: each one loads the AI model." },
+    };
+    void GuideTab()
+    {
+        foreach (var sec in GuideText) page.Add(new Doc(sec[0], sec[1]));
+        page.Add(new Words(Brand.Name + " Admin by " + Brand.Author, Pm.Small, Pm.Mute));
+        page.Relayout();
+    }
+
+    // ---- Designer: a scenario in plain English becomes tested tables (the same designer as TextToSQL.exe)
+    readonly TextBox scenario = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, WordWrap = true, BorderStyle = BorderStyle.FixedSingle };
+    PButton designB;
+    void DesignTab()
+    {
+        var box = page.Add(new Box("Design a database from a scenario"));
+        var w = new Words("Paste the scenario: what must be stored and how the things are linked. The AI designs the tables, keys and relationships, " +
+            "builds them in the built-in database and checks them. " + (aiReady ? "" : "The AI is " + aiState), Pm.Sans, Pm.Text);
+        w.Location = new Point(16, box.Top0); w.Height = 44; box.Controls.Add(w);
+        scenario.Location = new Point(16, box.Top0 + 50); scenario.Height = 220; scenario.Font = Pm.Sans; box.Controls.Add(scenario);
+        designB = new PButton("Design"); designB.Width = 90; designB.Enabled = aiReady && !busy; designB.Click += (s, e) => Design(); designB.BackColor = Color.Transparent; box.Controls.Add(designB);
+        var tip = new Label { Text = file != null ? "The design replaces " + Path.GetFileName(file) + " as the open database (your file is not changed)." : "The new tables start empty. Save them with Export.", AutoSize = true, ForeColor = Pm.Mute, Font = Pm.Small, BackColor = Color.Transparent };
+        box.Controls.Add(tip);
+        box.FootHeight = 52; box.Inner = 50 + 220 + 10;
+        box.Resize += (s, e) =>
+        {
+            w.Width = box.Width - 32; scenario.Width = box.Width - 32;
+            int fy = box.Height - box.FootHeight; tip.Location = new Point(16, fy + 18); designB.Location = new Point(box.Width - designB.Width - 16, fy + 11);
+        };
+        page.Keep(scenario); page.Relayout(); scenario.Focus();
+    }
+    void Design()
+    {
+        if (busy || !aiReady) return;
+        string text = scenario.Text.Replace("\r", "").Trim();
+        if (text.Length < 40) { Message(1, "Paste the scenario first: describe what must be stored and how the things are linked."); scenario.Focus(); return; }
+        var bar = page.Add(new Bar(1, "Designing the tables...")); page.ScrollTo(bar);
+        string before = file; Answer a = null;
+        Bg(() =>
+        {
+            lock (ai)
+            {
+                string keepOld = null;
+                if (before != null) { keepOld = Path.Combine(Paths.Work, "before.sql"); File.Copy(before, keepOld, true); }
+                try { a = ai.Design(text, st => Later(() => { if (!bar.IsDisposed) { bar.Text = st; bar.Invalidate(); } }), null); }
+                finally
+                {   // no usable design: bring the previous database back
+                    if (a == null || a.Output == "")
+                    {
+                        if (keepOld != null) { if (before == Assistant.DesignFile) File.Copy(keepOld, before, true); ai.Open(before); }
+                        else { ai.Db.Tables.Clear(); ai.Db.Db = ""; }
+                    }
+                }
+                if (a.Output != "") ai.Warm();
+            }
+        }, () =>
+        {
+            if (a.Output == "")
+            {
+                if (!bar.IsDisposed) page.Remove(bar);
+                Message(2, "The AI could not design tables that build" + (a.Error != "" ? ": " + a.Error : ".") + " Add more detail to the scenario and try again.");
+                return;
+            }
+            file = Assistant.DesignFile; table = ""; BuildTree(); Status();
+            ShowTab("SQL"); sql.Text = a.Sql; sql.T.SelectionStart = 0; sql.T.ScrollToCaret();
+            int n = ai.Db.Tables.Count;
+            Note(a.Ok && a.Notes.Count == 0 ? 0 : 1, "Designed and built " + n + (n == 1 ? " table" : " tables") + " in " + a.Seconds.ToString("0", CultureInfo.InvariantCulture) + " s. The tables are empty; their SQL is in the box below. Save it with Export." +
+                (a.Notes.Count > 0 ? "\nCheck: " + string.Join("; ", a.Notes.Select(x => x.Split('\n')[0])) + "." : "") +
+                (a.Error != "" ? "\nMariaDB said: " + a.Error : "") + "\nRelationships:\n" + a.Output.Trim());
+        });
+    }
+
     // ---- SQL tab
+    Words aiHint;
+    string AiHint() { return aiReady ? "The AI writes the SQL into the box below, tests it on a copy of the database, then runs it. Reset undoes any change." : "The AI is " + aiState + " You can type SQL below meanwhile."; }
     void SqlTab()
     {
         var askBox = page.Add(new Box("Ask in plain English"));
         ask.Location = new Point(16, askBox.Top0 + 2); askBox.Controls.Add(ask);
         write = new PButton("Write SQL"); write.Enabled = aiReady && !busy; write.Click += (s, e) => Write(); askBox.Controls.Add(write);
-        var hint = new Words(aiReady ? "The AI writes the SQL into the box below and tests it on a copy of the database. Check it, then press Go." : "The AI is " + aiState + " You can type SQL below meanwhile.", Pm.Small, Pm.Mute);
+        var hint = aiHint = new Words(AiHint(), Pm.Small, Pm.Mute);
         hint.Location = new Point(16, askBox.Top0 + 40); askBox.Controls.Add(hint);
         askBox.Inner = 62;
         askBox.Resize += (s, e) => { write.Location = new Point(askBox.Width - write.Width - 16, askBox.Top0); ask.Width = write.Left - 26; hint.Width = askBox.Width - 32; hint.Height = 20; };
@@ -866,15 +1034,17 @@ class AdminForm : Form
         sql.Location = new Point(16, box.Top0); box.Controls.Add(sql);
         var clear = new PButton("Clear"); clear.Click += (s, e) => { sql.Text = ""; sql.T.Focus(); };
         var format = new PButton("Format"); format.Click += (s, e) => { sql.Text = Hl.Format(sql.Text); };
-        foreach (var c in new Control[] { clear, format }) box.Controls.Add(c);
+        var copy = new PButton("Copy"); copy.Click += (s, e) => { if (sql.Text.Trim() == "") return; try { Clipboard.SetText(sql.Text.Replace("\r", "").Replace("\n", "\r\n")); copy.Text = "Copied"; } catch { } };
+        sql.T.TextChanged += (s, e) => { if (!copy.IsDisposed && copy.Text != "Copy") copy.Text = "Copy"; };
+        foreach (var c in new Control[] { clear, format, copy }) box.Controls.Add(c);
         var dl = new Label { Text = "Delimiter", AutoSize = true, BackColor = Color.Transparent };
         go = new PButton("Go"); go.Width = 64; go.Enabled = !busy; go.Click += (s, e) => Go();
         foreach (var c in new Control[] { dl, delim, again, rollback, fkeys, go }) { box.Controls.Add(c); if (!(c is TextBox)) c.BackColor = Color.Transparent; }
-        box.FootHeight = 52; box.Inner = 300 + 46;
+        box.FootHeight = 52; box.Inner = sql.Height + 46;
         box.Resize += (s, e) =>
         {
             sql.Width = box.Width - 32; int y = sql.Bottom + 10;
-            clear.Location = new Point(16, y); format.Location = new Point(clear.Right + 2, y);
+            clear.Location = new Point(16, y); format.Location = new Point(clear.Right + 2, y); copy.Location = new Point(format.Right + 2, y);
             int fy = box.Height - box.FootHeight;
             dl.Location = new Point(16, fy + 17); delim.Location = new Point(dl.Right + 6, fy + 13);
             again.Location = new Point(delim.Right + 22, fy + 16); rollback.Location = new Point(again.Right + 18, fy + 16); fkeys.Location = new Point(rollback.Right + 18, fy + 16);
@@ -903,8 +1073,12 @@ class AdminForm : Form
             if (a.IsText) { sql.Text = before; Note(1, a.Text); return; }
             sql.Text = a.Sql;
             if (!a.Ok) Note(2, "The AI could not write SQL that runs" + (a.Error != "" ? ": " + a.Error : ".") + " Fix it by hand, or ask again in other words.");
-            else if (a.Notes.Count > 0) Note(1, "Written and tested on a copy of the database. Check this answer: " + string.Join("; ", a.Notes.Select(n => n.Split('\n')[0])) + ". Then press Go.");
-            else Note(0, "Written and tested on a copy of the database in " + a.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s. Check it, then press Go to run it.");
+            else
+            {
+                if (a.Notes.Count > 0) Note(1, "Written, tested and run. Check this answer: " + string.Join("; ", a.Notes.Select(n => n.Split('\n')[0])) + ".");
+                else Note(0, "Written, tested and run in " + a.Seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s.");
+                Go(true);   // no need to press Go: the result appears below at once
+            }
         });
     }
     // the AI's message sits between the ask box and the SQL box
@@ -920,11 +1094,13 @@ class AdminForm : Form
         resultsStart = null;
     }
 
-    void Go()
+    void Go() { Go(false); }
+    // fromAi: the AI's note above the SQL box stays
+    void Go(bool fromAi)
     {
         if (busy || file == null) return;
         string text = sql.Text; if (text.Trim() == "") { sql.T.Focus(); return; }
-        if (aiNote != null) { page.Remove(aiNote); aiNote = null; }
+        if (aiNote != null && !fromAi) { page.Remove(aiNote); aiNote = null; }
         RemoveResults();
         string d = delim.Text.Trim(); if (d == "") d = ";";
         string body = (d != ";" ? "DELIMITER " + d + "\n" : "") + text + (d != ";" ? "\nDELIMITER ;" : "");
@@ -965,7 +1141,8 @@ class AdminForm : Form
                 if (rb && change) page.Add(new Bar(1, "Rolled back: changes to data were undone (CREATE, ALTER and DROP cannot be rolled back)."));
             }
             resultsStart = first;
-            if (first != null) page.ScrollTo(first);
+            // scroll once the page has grown to hold the results, or the scroll is cut short
+            if (first != null) { page.Relayout(); var f = first; Later(() => { if (!f.IsDisposed && f.Bottom > page.ClientSize.Height - 24) page.ScrollTo(f); }); }
         });
     }
 
@@ -1031,8 +1208,8 @@ class AdminForm : Form
             var nav = new Row();
             var firstB = nav.Put(new PButton("<<")); var prevB = nav.Put(new PButton("<"), 2);
             var nextB = nav.Put(new PButton(">"), 8); var lastB = nav.Put(new PButton(">>"), 2);
-            var lbl = nav.Put(new Label { Text = "Number of rows:", AutoSize = true, Top = 7 }, 24);
-            var pick = nav.Put(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, Top = 3 }, 6);
+            var lbl = nav.Put(new Label { Text = "Number of rows:", AutoSize = true, Top = 7, Font = Pm.Sans }, 24);
+            var pick = nav.Put(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, Top = 3, Font = Pm.Sans }, 6);
             foreach (var n in new[] { 25, 50, 100, 250, 500 }) pick.Items.Add(n);
             // a selection made before the window exists can be lost, so it is set again once it does
             pick.SelectedItem = size; pick.HandleCreated += (s, e) => { if (!size.Equals(pick.SelectedItem)) pick.SelectedItem = size; };
@@ -1235,7 +1412,7 @@ class AdminForm : Form
         {
             if (chosen == null) return;
             string f = chosen;
-            if (replace.Checked) { Bg(() => ai.Open(f), () => { file = f; try { File.WriteAllText(Settings, "last=" + f + "\n"); } catch { } AfterOpen(); }); return; }
+            if (replace.Checked) { Bg(() => { lock (ai) ai.Open(f); }, () => { file = f; try { File.WriteAllText(Settings, "last=" + f + "\n"); } catch { } AfterOpen(); }); return; }
             string text; using (var sr = new StreamReader(f, new UTF8Encoding(false), true)) text = sr.ReadToEnd();
             RemoveResults();
             Run(text, false, true, true, Path.GetFileName(f));

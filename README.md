@@ -1,4 +1,4 @@
-# ⚡ TEXTtoSQL
+# TEXTtoSQL
 
 **by Mohammad Ali Nabil**
 
@@ -14,7 +14,11 @@ SQL, **executes it on a real database**, checks it, tries to fix its own mistake
 
 No `.sql` file? Paste a scenario and it **designs the database for you**.
 
-## 📸 See it in action
+## See it in action
+
+The pendrive has two apps that share the same AI model and database engine.
+
+### `TextToSQL.exe`: the AI assistant
 
 **Ask in English: the app writes the SQL, runs it and shows the result**
 
@@ -24,7 +28,37 @@ No `.sql` file? Paste a scenario and it **designs the database for you**.
 
 ![Tables and relationships designed from a hospital scenario](docs/design.png)
 
-## 🎯 The problem
+### `TextToSQL Admin.exe`: the database-admin page
+
+**The same question in the Admin app: the AI writes the SQL into the SQL box and runs it, and the result appears below**
+
+![The same question answered in the admin app's SQL tab, with the result table](docs/admin_ask.png)
+
+**Browse a table: database tree on the left, tabs on top, rows with paging**
+
+![The staff table opened in the Browse tab](docs/admin_browse.png)
+
+### Which one to use?
+
+Both give the same quality of answers, because the AI, its checks and its self-correction are shared. They differ in
+how you work:
+
+| | `TextToSQL.exe` | `TextToSQL Admin.exe` |
+|---|---|---|
+| **Style** | A conversation: each question becomes a card with its SQL and result | A classic web database-admin page: database tree, tabs, an SQL box and **Go** |
+| **Main way to work** | Ask in English; paste a whole numbered question sheet at once | Write and run your own SQL; ask the AI one question at a time when you need help |
+| **AI answer** | A card in the conversation, with any "check this" note under it | Written into the SQL box and run at once, with any "check this" note above it; edit it and press **Go** again |
+| **Changes to data** | Tried on a copy and undone, unless **Keep changes** is on | Kept until you press **Reset**; **Rollback when finished** tries a change safely |
+| **Seeing the data** | The schema list with row counts | **Browse** rows page by page, **Structure** (columns, keys, indexes), **Insert** form |
+| **Saving work** | **Save answers**: every question with its SQL in one `.sql` file | **Export** the database or a table as an SQL dump or CSV; **Import** a file |
+| **Procedures and triggers** | Written and tested from a question | Also listed in the **Routines** and **Triggers** tabs |
+| **Design from scenario** | **Design from scenario** button | **Designer** tab |
+| **Look** | Dark and light themes | Light, with an orange logo |
+| **Best for** | Practising lab questions quickly | Learning SQL hands-on, the way a database admin tool works |
+
+On a 4 GB PC, open one of them at a time: each loads its own copy of the AI model.
+
+## The problem
 
 AI can write SQL, but the usual tools need an internet connection, an account or powerful hardware. Many university lab
 PCs have none of those: 4 GB of RAM, no GPU, and no right to install anything. And a plain chatbot hands you SQL that it
@@ -32,21 +66,21 @@ has **never run**.
 
 **TEXTtoSQL puts the AI model, the database engine and the testing loop into one folder of about 1 GB.**
 
-## 🚀 What it does
+## What it does
 
 | Feature | How it helps |
 |---|---|
-| 💬 **English to SQL** | Queries, joins, subqueries, updates, views, triggers, procedures and functions |
-| 🧪 **Runs before it answers** | The SQL is executed on a private copy; your file is never changed |
-| 🔁 **Self-correction** | Database errors and failed checks go back to the model, up to 3 tries in total |
-| 🗳️ **Second opinion** | Drafts of a read query are compared by their *results*, and disagreement is flagged |
-| 🏗️ **Design from scenario** | Text in; tested tables, keys and relationships out |
-| 📚 **Knows the course** | Learns from 81 lab examples at question time, plus 16 harder ones (triggers with tests, procedures, derived tables, window functions, recursive CTEs) used only when a question needs them; add your own in a text file |
-| 📋 **Batch mode** | Paste a whole numbered question sheet |
-| 🖥️ **Database-tool look** | SQL with line numbers, a result grid with column types and NULLs, copy or CSV export, dark and light themes, a built-in guide |
-| 🔒 **Private** | Your data and questions stay on the PC |
+| **English to SQL** | Queries, joins, subqueries, updates, views, triggers, procedures and functions |
+| **Runs before it answers** | The SQL is executed on a private copy; your file is never changed |
+| **Self-correction** | Database errors and failed checks go back to the model, up to 3 tries in total |
+| **Second opinion** | Drafts of a read query are compared by their *results*, and disagreement is flagged |
+| **Design from scenario** | Text in; tested tables, keys and relationships out |
+| **Knows the course** | Learns from 81 lab examples at question time, plus 16 harder ones (triggers with tests, procedures, derived tables, window functions, recursive CTEs) used only when a question needs them; add your own in a text file |
+| **Batch mode** | Paste a whole numbered question sheet |
+| **Database-tool look** | SQL with line numbers, a result grid with column types and NULLs, copy or CSV export, dark and light themes, a built-in guide |
+| **Private** | Your data and questions stay on the PC |
 
-## 🧠 How it works
+## How it works
 
 ```mermaid
 flowchart TD
@@ -86,7 +120,7 @@ The model proposes tables, then ordinary code takes over: it sorts parents befor
 as `Order`, builds everything with foreign key checks **on**, and looks for missing fields, missing primary keys,
 undeclared links, and junction keys that would block repeated events.
 
-## 💻 How it fits in 4 GB
+## How it fits in 4 GB
 
 Tested on a real 4 GB RAM Windows 11 PC. Every part was chosen or tuned to be small:
 
@@ -101,7 +135,7 @@ Tested on a real 4 GB RAM Windows 11 PC. Every part was chosen or tuned to be sm
 - **Reuses work:** the prompt cache avoids reading the same schema again for each question.
 - **Cleans up:** a Windows Job Object ends the AI and database processes even if the app crashes or the drive is pulled.
 
-## 🛠️ Tech stack
+## Tech stack
 
 | Layer | Technology |
 |---|---|
@@ -115,7 +149,7 @@ Tested on a real 4 GB RAM Windows 11 PC. Every part was chosen or tuned to be sm
 | **Training GPU** | NVIDIA RTX 4050 Laptop, 6 GB |
 | **Testing** | Python benchmark that compares results, plus Windows UI automation |
 
-## 🔬 The experiment: training a neural network on a laptop
+## The experiment: training a neural network on a laptop
 
 **Could a 1.5-billion-parameter model be trained on lab-style SQL with a 6 GB laptop GPU, and would it beat the system
 already built?**
@@ -153,43 +187,45 @@ The original model's SQL ran without errors on 79 of the 80 questions.
 <sub>* Measured on an i7-13700HX, CPU only, including 10 ungraded questions; a 4 GB PC is slower. Failures on the first
 60 questions guided development, so restaurant (14/20) is the fairest estimate.</sub>
 
-## 🧩 Hard problems solved
+## Hard problems solved
 
 - **A bug you could not see.** An invisible backspace character had replaced `\b` in a regex, silently disabling a check.
 - **A trained model that spoke gibberish.** Conversion had set `rope_theta` to 0 instead of 1,000,000. It was traced by
   comparing model files and fixed without retraining.
 - **A network that kept resetting.** A resumable downloader brought in the 3 GB model anyway.
 
-## ▶️ How to use
+## How to use
 
 1. Copy the full `TextToSQL` folder to a pendrive and open `TextToSQL.exe`.
 2. Click **Open .sql**, or paste a scenario and click **Design from scenario**.
 3. Type a question or paste a numbered list, then press **Ask**.
 4. Press **Guide** (F1) in the app for step-by-step help.
 
-### 🗂️ TEXTtoSQL Admin: the database-admin view
+### TEXTtoSQL Admin: the database-admin view
 
 `TextToSQL Admin.exe`, in the same folder, opens the same `.sql` files in a classic database-admin page layout, for
 students who want to work with the database directly:
 
 - **Left:** the database tree with tables, views and columns (keys marked). Click a table to open it.
+- **Start:** open a `.sql` file and the SQL tab opens. No file? **Design from scenario** turns a scenario into tested
+  tables, keys and relationships.
 - **Tabs:** Browse (paged rows), Structure (columns, indexes, foreign keys), SQL, Insert, Export (SQL dump or CSV),
-  Import, Routines and Triggers.
-- **SQL tab:** an editor with line numbers and colours, a delimiter box, *Rollback when finished* and *Enable foreign
+  Import, Routines (stored procedures and functions), Triggers, Designer, and a **Guide** (F1).
+- **SQL tab:** an editor with line numbers and colours, Clear, Format and Copy, a delimiter box, *Rollback when finished* and *Enable foreign
   key checks*, and **Go**. Each statement gets a result bar ("Showing rows 0 - 2 (3 total, Query took …)"), the
   query, and a result grid, or the exact MySQL error.
-- **Ask in plain English:** the AI writes the SQL into the editor after testing it on a copy; nothing changes until you
-  press **Go**.
+- **Ask in plain English:** the AI writes the SQL into the editor, tests it on a copy, then runs it at once and shows
+  the result; no need to press **Go**. **Reset** undoes any change.
 
 It uses the same AI model and database engine as `TextToSQL.exe`. Each app loads its own copy of the model, so on a
 4 GB PC open one of them at a time.
 
-## ⚠️ Know its limits
+## Know its limits
 
 This is an experimental project with a small model. SQL that runs can still be wrong, complex joins are its weakest
 area, and larger designs may miss a link. Check the answers, especially those with a "Check this answer" note.
 
-## 📁 Repository
+## Repository
 
 | Folder | Contents |
 |---|---|
@@ -201,12 +237,12 @@ area, and larger designs may miss a link. Check the answers, especially those wi
 Too large for GitHub, or third-party: to rebuild, add the GGUF model, llama.cpp and MariaDB to `model/`, `engine/` and
 `mariadb/` inside `pendrive/TextToSQL/`. Course documents are not included.
 
-## 📄 License
+## License
 
 [MIT](LICENSE) for the code in this repository. Qwen2.5-Coder, llama.cpp, MariaDB and the public dataset keep their own
 licenses.
 
-## 👤 Author
+## Author
 
 **Mohammad Ali Nabil**
 
