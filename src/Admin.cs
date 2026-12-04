@@ -283,8 +283,28 @@ class Editor : RichTextBox
     protected override void WndProc(ref Message m)
     {
         if (m.Msg != 0x020A) { base.WndProc(ref m); return; }
-        var before = Hl.ScrollPos(this); base.WndProc(ref m);
-        if (Hl.ScrollPos(this) == before) { var p = Page.Of(this); if (p != null) p.Wheel((short)((long)m.WParam >> 16)); }
+        // the box scrolls itself while it has room that way; at its top or bottom the page scrolls instead
+        // (decided before the box sees the message, so small touchpad steps that do not move it yet stay here)
+        int delta = (short)((long)m.WParam >> 16);
+        if (CanScroll(delta))
+        {
+            // 4 lines per wheel notch (Windows' own is 3); small touchpad steps add up until a line is due
+            acc += delta; int lines = acc / 30; acc -= lines * 30;
+            if (lines != 0) { SendMessage(Handle, 0xB6, IntPtr.Zero, (IntPtr)(-lines)); OnVScroll(EventArgs.Empty); }   // EM_LINESCROLL
+            return;
+        }
+        acc = 0;
+        var p = Page.Of(this); if (p != null) p.Wheel(delta); else base.WndProc(ref m);
+    }
+    int acc;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    struct SCROLLINFO { public int cbSize, fMask, nMin, nMax, nPage, nPos, nTrackPos; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetScrollInfo(IntPtr h, int bar, ref SCROLLINFO si);
+    bool CanScroll(int delta)
+    {
+        var si = new SCROLLINFO(); si.cbSize = System.Runtime.InteropServices.Marshal.SizeOf(si); si.fMask = 0x17;   // SIF_ALL
+        if (!IsHandleCreated || !GetScrollInfo(Handle, 1, ref si) || si.nPage == 0 || si.nMax - si.nMin + 1 <= si.nPage) return false;
+        return delta > 0 ? si.nPos > si.nMin : si.nPos + si.nPage <= si.nMax;
     }
 }
 
